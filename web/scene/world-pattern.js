@@ -136,15 +136,15 @@ MetricBoard metricBoard(vec2 meters){
 export function metricJointShade(distance,footprint,width,p){
  if(width<=0)return 1;
  const w=p.w*TILE_METERS,l=p.l*TILE_METERS,aa=Math.max(footprint,1e-7);
- const edge=Math.max(0,Math.min(1,(width*.5-distance)/aa+.5))*Math.min(1,width/aa);
+ const edge=Math.max(0,Math.min(1,(width*.5-distance)/aa+.5))-Math.max(0,Math.min(1,(-width*.5-distance)/aa+.5));
  const mean=Math.min(1,width/w+width/l),q=Math.max(0,Math.min(1,(aa/Math.min(w,l)-.25)/.75)),blend=q*q*(3-2*q);
  return 1-.35*(edge*(1-blend)+mean*blend);
 }
 export const METRIC_JOINT_GLSL=`
-float metricJointShade(float distance,float footprint,float width){
+float metricJointShade(float distance,float footprint,float width,float rasterWidth){
  if(width<=0.0)return 1.0;
- float w=uPhysical.x*4.8,l=uPhysical.y*4.8,aa=max(footprint,1e-7);
- float edge=clamp((width*0.5-distance)/aa+0.5,0.0,1.0)*min(1.0,width/aa);
- float mean=min(1.0,width/w+width/l),q=clamp((aa/min(w,l)-0.25)/0.75,0.0,1.0),blend=q*q*(3.0-2.0*q);
+ float w=uPhysical.x*4.8,l=uPhysical.y*4.8,aa=max(rasterWidth,1e-7);
+ float edge=clamp((width*0.5-distance)/aa+0.5,0.0,1.0)-clamp((-width*0.5-distance)/aa+0.5,0.0,1.0);
+ float mean=min(1.0,width/w+width/l),q=clamp((footprint/min(w,l)-0.25)/0.75,0.0,1.0),blend=q*q*(3.0-2.0*q);
  return 1.0-0.35*mix(edge,mean,blend);
 }`;

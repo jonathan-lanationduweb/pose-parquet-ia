@@ -1,3 +1,4 @@
+import {solvePlacement} from './placement-solver.js';
 import { projectionRuntime } from './metric-runtime.js';
 import { validateGeometry } from './geometry-validation.js';
 import { CameraModel } from './camera-model.js';
@@ -14,7 +15,7 @@ const sub=(a,b)=>a.map((v,i)=>v-b[i]);
 const unit=a=>mul(a,1/Math.hypot(...a));
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const column=(m,i)=>[m[i],m[i+3],m[i+6]];
-export function metricFloor(plane,camera={},image={}) {
+export function previousMetricFloor(plane,camera={},image={}) {
  const width=image.width,height=image.height;
  const fail=reason=>({version:GEOMETRY_VERSION,status:'NEEDS_MANUAL_GEOMETRY',reason});
  if(!(width>0&&height>0))return fail('missing-image-dimensions');
@@ -68,6 +69,17 @@ export function metricFloor(plane,camera={},image={}) {
   floorPlane:{originWorld:origin,axisU:u,axisV:v,normal,widthMeters:plane.meters.width,depthMeters:plane.meters.depth},
   metric, inverse, H:unitH, M:invert(unitH),samples,project,atPixel,widthAt};
 }
+const placementCache=new Map();
+export function metricFloor(plane,camera={},image={},polygon=[]){
+ const old=previousMetricFloor(plane,camera,image);
+ const query=typeof location!=='undefined'?new URLSearchParams(location.search):null;
+ if(query?.get('dev')==='1'&&query.get('placement')==='previous')return old;
+ const key=JSON.stringify([plane.quad,plane.meters,camera,image.width,image.height,polygon.filter((_,i)=>i%Math.max(1,Math.ceil(polygon.length/24))===0)]);
+ if(placementCache.has(key))return placementCache.get(key);
+ const result=solvePlacement(plane,camera,image,old,polygon);
+ if(placementCache.size>=32)placementCache.delete(placementCache.keys().next().value);
+ placementCache.set(key,result);return result;
+}
 /** No pattern, material, screen crop or rotation can change this calibration. */
 export function installMetricProjection(scene) {
  const query=typeof location!=='undefined'?new URLSearchParams(location.search):null;
@@ -75,7 +87,7 @@ export function installMetricProjection(scene) {
  const legacy=Boolean(query?.get('dev')==='1'&&query.get('renderer')==='legacy');
  for(const z of scene.floorZones){
   if(legacy){z.plane.projection=null;continue;}
-  const {project,atPixel,widthAt,...serializable}=metricFloor(z.plane,scene.camera,scene.image);
+  const {project,atPixel,widthAt,...serializable}=metricFloor(z.plane,scene.camera,scene.image,z.mask.polygon);
   z.plane.projection=serializable;
  }
  if(!legacy){
@@ -83,10 +95,12 @@ export function installMetricProjection(scene) {
    const runtime=projectionRuntime(zone.plane,scene.image.width,scene.image.height);
    zone.geometryValidation=runtime?validateGeometry(runtime.source,runtime.floor,scene,zone):{status:'failed',reasons:[zone.plane.projection.reason]};
   }
+  for(const zone of scene.floorZones){if(zone.plane.projection.placementQuality?.status==='needs-review'){zone.geometryValidation.status='failed';zone.geometryValidation.reasons.push('placement_quality_low');}}
   const validations=scene.floorZones.map(z=>z.geometryValidation);
   scene.geometryValidation={status:validations.some(v=>v.status==='failed')?'failed':validations.some(v=>v.status==='degraded')?'degraded':'reliable',zones:validations,reasons:[...new Set(validations.flatMap(v=>v.reasons))]};
  }
  if(scene.geometryValidation)scene.geometryValidation.decision=scene.geometryValidation.status==='failed'?'MANUAL_REQUIRED':scene.geometryValidation.status==='degraded'?'APPROXIMATE':'AUTO_RENDER';
+ if(!legacy)scene.placementQuality={analysisComplete:true,calibratedProbability:false,assumedScale:true,boundaryImageAlignment:null,boundaryCheck:'inspect-source-boundary-overlay',floorCoverage:Math.min(...scene.floorZones.map(z=>z.geometryValidation.floorCoverage??0)),value:Math.min(...scene.floorZones.map(z=>z.plane.projection.placementQuality?.value??0)),zones:scene.floorZones.map(z=>z.plane.projection.placementQuality)};
  scene.geometryVersion=legacy?'legacy':GEOMETRY_VERSION;
  return scene;
 }

@@ -281,7 +281,9 @@ def find_vanishing_points(
     Déterministe : même image, mêmes points. Une estimation qui changerait
     d'un appel à l'autre rendrait les rendus incomparables.
     """
-    candidats = [s for s in segments if s.angle_from_vertical_deg > VERTICAL_TOL_DEG]
+    source_indices = [i for i, s in enumerate(segments)
+                      if s.angle_from_vertical_deg > VERTICAL_TOL_DEG]
+    candidats = [segments[i] for i in source_indices]
     if len(candidats) < MIN_VP_COUNT:
         return []
     rng = np.random.default_rng(seed)
@@ -355,7 +357,7 @@ def find_vanishing_points(
                 y=vy,
                 support=support,
                 count=len(inl),
-                inliers=[restants[i] for i in inl],
+                inliers=[source_indices[restants[i]] for i in inl],
             )
         )
         # Les segments expliqués — et ceux qui le sont presque — quittent le
@@ -458,7 +460,7 @@ def estimate_camera(
     # pour la focale (un point de fuite perpendiculaire peut être n'importe
     # où sur la ligne), mais ne posent pas l'horizon.
     def horizon_possible(p: VanishingPointEstimate) -> bool:
-        if not (0.05 * hauteur <= p.y <= 0.85 * hauteur):
+        if not (-0.5 * hauteur <= p.y <= 0.85 * hauteur):
             return False
         return plafond is None or p.y <= plafond
 
@@ -481,7 +483,7 @@ def estimate_camera(
             y_center = a.y + slope * (largeur / 2 - a.x)
             focal = focal_from_vanishing_points((a.x, a.y), (b.x, b.y), largeur, hauteur)
             valid = (roll <= MAX_HORIZON_ROLL_DEG and focal is not None
-                     and 0.05 * hauteur <= y_center <= 0.85 * hauteur
+                     and -0.5 * hauteur <= y_center <= 0.85 * hauteur
                      and (plafond is None or y_center <= plafond))
             # Joint hypothesis: horizon and focal must come from the SAME pair.
             support = min(a.support, b.support)

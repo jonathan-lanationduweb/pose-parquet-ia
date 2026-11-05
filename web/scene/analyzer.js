@@ -54,6 +54,9 @@ export async function analyzeScene(context = {}, strategy) {
 
 const cache = new Map();
 
+/** Explicit catalogue reselection revalidates data; product changes do not. */
+export function invalidateSceneCache(sceneId, base='') { cache.delete(`${base}|${sceneId}`); }
+
 /** Manifeste des pièces d'exemple. */
 export async function loadSceneIndex(base = '') {
   if (!cache.has('__index__')) {
@@ -195,9 +198,18 @@ registerAnalyzer('precalibrated', async ({ sceneId, base = '' }) => {
   if (!cache.has(key)) {
     cache.set(
       key,
-      fetch(`${base}data/scenes/${sceneId}.json`, { cache: 'no-cache' }).then(async (response) => {
+      (async () => {
+        // Only the catalogue strategy can resolve trusted editorial review data.
+        // A static-only host retains its baseline scene when the API is absent.
+        try {
+          const api = await fetch(`/v1/demo-scenes/${encodeURIComponent(sceneId)}`, {cache:'no-store'});
+          if (api.ok) return api;
+        } catch { /* Static deployment: baseline below. */ }
+        return fetch(`${base}data/scenes/${sceneId}.json`, {cache:'no-cache'});
+      })().then(async (response) => {
         if (!response.ok) throw new Error(`Pièce « ${sceneId} » introuvable`);
-        return normalizeScene({ ...(await response.json()), source: 'precalibrated' });
+        const raw = await response.json();
+        return {...normalizeScene({...raw, source:'precalibrated'}), skirtingReview:raw.skirtingReview || {source:'baseline',reason:'static_baseline'}};
       })
     );
   }

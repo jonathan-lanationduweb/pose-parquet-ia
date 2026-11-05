@@ -447,7 +447,8 @@ def estimate_perspective(
 
     # Bornes de sanité. Un horizon hors de cette plage n'est pas une photo de
     # pièce prise debout.
-    borne_bas, borne_haut = 0.12 * hauteur, 0.75 * hauteur
+    borne_bas = (-0.5 if cam is not None and cam.horizon_source == "lines-2vp" else 0.12) * hauteur
+    borne_haut = 0.75 * hauteur
     if horizon_px < borne_bas or horizon_px > borne_haut:
         notes.append("horizon borné")
         horizon_px = float(np.clip(horizon_px, borne_bas, borne_haut))
@@ -836,7 +837,7 @@ def validate_scene(
         or not (quad[0, 1] < quad[3, 1] and quad[1, 1] < quad[2, 1])
     )
     checks["horizon_below_floor"] = not persp.horizon < float(min(quad[0, 1], quad[1, 1]))
-    checks["horizon_out_of_frame"] = not (0.05 <= persp.horizon <= 0.85)
+    checks["horizon_out_of_frame"] = not (-0.5 <= persp.horizon <= 0.85)
     checks["non_positive_meters"] = plan.meters.width <= 0 or plan.meters.depth <= 0
 
     degenerees = 0
@@ -1064,6 +1065,7 @@ def build_experimental_scene(
                      [VanishingPoint(x=persp.vanishing[0], y=persp.vanishing[1],
                                      weight=1., role="rails-sol")] if persp.vanishing else [])
     camera = Camera(
+        focal_px=persp.focal_px,
         horizon=round(persp.horizon, 4),
         vanishing_points=camera_points,
         fov_deg=round(math.degrees(2 * math.atan(width / (2 * persp.focal_px))), 1),

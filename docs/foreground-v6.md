@@ -120,3 +120,11 @@ Branche `feature/foreground-seed-recovery-v6`, continuité de V5.1 / outil V6. C
 `V6_WAITING_FOR_HUMAN_GROUND_TRUTH`.
 
 **Workflow assisté et reprise automatique prêts ; aucune récupération réelle V6 déclarée validée.** La limite actuelle est l'absence de régions confirmées par une personne. Les défauts du parquet ne sont pas annoncés corrigés et aucune décision modèle n'est fabriquée.
+
+## DEPENDENCY AUDIT
+
+Audit ciblé du 29 octobre 2026 : [décisions, mesures, licences et replay](dependency-audit.md). PyMatting, scikit-image et Numba sont évalués dans un environnement isolé ; aucun candidat activé dans le runtime. SciPy était déjà installé. Le gain alpha synthétique ne valide pas le foreground réel : la GT humaine reste nécessaire.
+
+## SAM2 ANNOTATION ASSIST
+
+Mode facultatif SAM2.1 Small, uniquement dans l’outil local d’annotation : clics positifs/négatifs, boîte, masque précédent et corrections source. [Workflow, limites, essais et setup](sam2-annotation-v6.md). Une proposition reste non validée ; seules les confirmations humaines alimentent le gate V6 existant. Instance à jour de ce lot : `http://127.0.0.1:8768/`.

@@ -129,7 +129,7 @@ def validate(payload: Any, scene: dict[str, Any]) -> dict[str, Any]:
                 number(point[0], w - 1)
                 number(point[1], h - 1)
         mode = obj.get("annotationMode", "manual")
-        if mode not in {"manual", "assisted-review"}:
+        if mode not in {"manual", "assisted-review", "sam-assisted-review"}:
             raise ValueError("Mode d'annotation invalide")
         if object_reviewed and (not author.strip() or obj.get("reviewed") is not True):
             raise ValueError("Une relecture humaine et un annotateur sont requis")
@@ -137,7 +137,10 @@ def validate(payload: Any, scene: dict[str, Any]) -> dict[str, Any]:
             (reviewed or object_reviewed)
             and obj["category"] != "negative-region"
             and not any(d["mode"] == "foreground" for d in drawings)
-            and not (mode == "assisted-review" and obj.get("useProposal") is True)
+            and not (
+                mode in {"assisted-review", "sam-assisted-review"}
+                and obj.get("useProposal") is True
+            )
         ):
             raise ValueError("Tracez ou utilisez une proposition avant de valider")
         if obj["category"] == "negative-region" and (
@@ -239,7 +242,11 @@ def store_record(
         obj["humanConfirmed"] = True
         obj["annotationMode"] = obj.get("annotationMode", "manual")
         obj["proposalSource"] = (
-            "foreground-v5-1" if obj["annotationMode"] == "assisted-review" else None
+            "sam2"
+            if obj["annotationMode"] == "sam-assisted-review"
+            else "foreground-v5-1"
+            if obj["annotationMode"] == "assisted-review"
+            else None
         )
         obj["humanDrawnFromScratch"] = obj["annotationMode"] == "manual"
         combined |= fg
@@ -260,7 +267,9 @@ def store_record(
     if empty:
         valid_all[:] = True
     data["annotationMode"] = (
-        "assisted-review"
+        "sam-assisted-review"
+        if any(o.get("annotationMode") == "sam-assisted-review" for o in data["objects"])
+        else "assisted-review"
         if any(o.get("annotationMode") == "assisted-review" for o in data["objects"])
         else "manual"
     )
@@ -310,8 +319,15 @@ def store_record(
 
 class AnnotationServer(ThreadingHTTPServer):
     def __init__(
-        self, address: tuple[str, int], sources: Path = SOURCES, private: Path = PRIVATE
+        self,
+        address: tuple[str, int],
+        sources: Path = SOURCES,
+        private: Path = PRIVATE,
+        sam_model: Path | None = None,
     ) -> None:
+        from scripts.sam2_annotation_v6 import SamAnnotation
+
+        self.sam = SamAnnotation(sources, sam_model)
         self.proposals = ProposalBank(sources)
         self.save_lock = Lock()
         from scripts.foreground_evaluation_v6 import EvaluationRunner
@@ -354,13 +370,17 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, status: int, body: bytes, mime: str = "application/json") -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", mime)
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", mime)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # Navigating away during CPU inference must not produce a second reply.
+            return
 
     def do_GET(self) -> None:
         if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
@@ -382,6 +402,8 @@ class Handler(BaseHTTPRequestHandler):
                     {"scenes": list(self.server.scenes.values()), "categories": CATEGORIES}
                 ).encode(),
             )
+        elif path == "/api/sam/status":
+            self.reply(200, json.dumps(self.server.sam.status()).encode())
         elif path == "/api/evaluation":
             self.reply(200, json.dumps(self.server.evaluation.snapshot()).encode())
         elif path == "/api/evaluation/report":
@@ -395,12 +417,26 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/api/proposals/") and path[15:] in self.server.scenes:
             try:
                 scene = self.server.scenes[path[15:]]
+                proposals = self.server.proposals.public(scene)
+                saved = self.server.private / scene["id"] / "annotation.json"
+                if saved.is_file():
+                    from scripts.sam2_annotation_v6 import publish, read_proposal
+
+                    record = json.loads(saved.read_text(encoding="utf8"))
+                    for obj in record.get("objects", []):
+                        if obj.get("annotationMode") == "sam-assisted-review":
+                            mask = read_proposal(
+                                self.server.proposals.sources, scene, obj.get("proposal")
+                            )
+                            proposals.append(
+                                publish(self.server.proposals.sources, scene, mask, "sam2")
+                            )
                 self.reply(
                     200,
                     json.dumps(
                         {
                             "label": "PROPOSITION AUTOMATIQUE — NON VALIDÉE",
-                            "proposals": self.server.proposals.public(scene),
+                            "proposals": proposals,
                         },
                         ensure_ascii=False,
                     ).encode(),
@@ -431,6 +467,48 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin") != origin or self.headers.get("Host") != origin[7:]:
             self.reply(403, b'{"error":"local origin required"}')
             return
+        sam_path = urlparse(self.path).path
+        if sam_path.startswith("/api/sam/") and sam_path[9:] in self.server.scenes:
+            try:
+                if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                    raise ValueError("JSON requis")
+                request = json.loads(body)
+                if not isinstance(request, dict):
+                    raise ValueError("Requête SAM2 invalide")
+                scene = self.server.scenes[sam_path[9:]]
+                if request.get("sourceSha256") != scene["sha256"]:
+                    raise ValueError("Photo SAM2 périmée")
+                previous = None
+                if request.get("seedObject") is not None:
+                    obj = {
+                        **request["seedObject"],
+                        "reviewed": False,
+                        "humanReviewed": False,
+                        "humanConfirmed": False,
+                    }
+                    draft = validate(
+                        {
+                            "schema": SCHEMA,
+                            "scene": scene["id"],
+                            "sourceSha256": scene["sha256"],
+                            "width": scene["width"],
+                            "height": scene["height"],
+                            "status": "draft",
+                            "annotator": "",
+                            "objects": [obj],
+                        },
+                        scene,
+                    )
+                    previous = masks(draft, obj, self.server.proposals.resolve(scene, obj))[0]
+                result = self.server.sam.predict(scene, request, previous)
+                self.reply(200, json.dumps(result).encode())
+            except (ValueError, TypeError, KeyError, OSError) as error:
+                self.reply(400, json.dumps({"error": str(error)}).encode())
+            except Exception:
+                self.reply(
+                    503, b'{"error":"SAM2 unavailable; manual annotation remains available"}'
+                )
+            return
         ident = urlparse(self.path).path.removeprefix("/api/annotation/")
         if not self.path.startswith("/api/annotation/") or ident not in self.server.scenes:
             self.reply(404, b'{"error":"not found"}')
@@ -458,8 +536,11 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument(
+        "--sam-model", type=Path, default=None, help="Optional local SAM2 weights directory"
+    )
     args = parser.parse_args()
-    server = AnnotationServer(("127.0.0.1", args.port))
+    server = AnnotationServer(("127.0.0.1", args.port), sam_model=args.sam_model)
     if not server.scenes:
         raise SystemExit("Aucune photo privée V5 disponible ; aucune GT créée.")
     print(f"Annotation humaine : http://127.0.0.1:{server.server_port}", flush=True)

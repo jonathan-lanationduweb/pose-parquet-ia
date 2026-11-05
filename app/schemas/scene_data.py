@@ -151,6 +151,8 @@ class Occluder(_Model):
     id: str
     label: str = "Objet"
     kind: str = "furniture"
+    #: Explicit source-traced outline; not a calibrated segmentation confidence.
+    contour_policy: Literal["automatic", "source-traced"] = "automatic"
     polygon: list[Point] = Field(min_length=3)
     #: Extension additive : ouvertures dans un meuble, jamais remplies.
     holes: list[list[Point]] = Field(default_factory=list)
@@ -170,6 +172,8 @@ class Camera(_Model):
     #: le plan du sol et interdit toute texture au-dessus.
     horizon: float | None = None
     vanishing_points: list[VanishingPoint] = Field(default_factory=list)
+    focal_px: float | None = None
+    principal_point: Point | None = None
     fov_deg: float | None = None
     tilt_deg: float | None = None
     height_m: float | None = None

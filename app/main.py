@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from starlette.types import Scope
 
-from app.api import analyze, health, photo_transfer
+from app.api import analyze, demo_scenes, health, photo_transfer, placement
 from app.core.config import SERVICE_NAME, get_settings
 from app.core.logging import configure_logging
 from app.services import model_warmup
@@ -141,8 +141,10 @@ def create_app() -> FastAPI:
             response.headers.setdefault(nom, valeur)
         return response
 
+    app.include_router(demo_scenes.router)
     app.include_router(health.router)
     app.include_router(analyze.router)
+    app.include_router(placement.router)
     app.include_router(photo_transfer.router)
 
     if settings.dev_serve_static:

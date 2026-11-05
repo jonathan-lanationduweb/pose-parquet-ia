@@ -11,7 +11,7 @@ uniform bool uForegroundOff;
 uniform int uDebug;
 float blurMask(sampler2D mask, vec2 uv, float radiusPx) {
   float sum=0.0;
-  float w=radiusPx*uTexel;
+  vec2 w=vec2(radiusPx)/uImageSize;
   for(int i=-2;i<=2;i++) for(int j=-2;j<=2;j++) {
     vec2 off=vec2(float(i),float(j))*w;
     sum+=texture(mask,uv+off).r;
@@ -23,6 +23,8 @@ void main() {
   // applied once when that source-domain canvas is displayed, never twice.
   vec2 vUV=vUv;
   vec3 photo=texture(uPhoto,vUV).rgb;
+  float rawFloor=texture(uFloorMask,vUV).r;
+  if(uDebug==0&&rawFloor<=0.0){fragColor=vec4(photo,1.0);return;}
   float floorBlurred=blurMask(uFloorMask,vUV,uFeatherPx*2.0);
   float floorSoft=smoothstep(0.55,0.65,floorBlurred);
   float occluderSharp=uForegroundOff?0.0:texture(uOccluderMask,vUV).r;
@@ -46,10 +48,10 @@ void main() {
   fragColor=vec4(outColor,1.0);
 }`;
 
-/** Same 25 samples and scalar source-domain texel as the reference shader. */
-export function blurMask25(mask,width,height,radiusPx) {
+/** 25 samples; explicit sourceSize gives isotropic source-pixel radii at any raster density. */
+export function blurMask25(mask,width,height,radiusPx,sourceSize=null) {
   const out=new Float32Array(width*height),den=Math.max(width,height);
-  const dx=radiusPx*width/den,dy=radiusPx*height/den;
+  const dx=radiusPx*width/(sourceSize?.width||den),dy=radiusPx*height/(sourceSize?.height||den);
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
     let sum=0;
     for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
@@ -62,9 +64,9 @@ export function blurMask25(mask,width,height,radiusPx) {
   return out;
 }
 const smooth=(x)=>{const t=Math.max(0,Math.min(1,(x-.55)/.1));return t*t*(3-2*t);};
-export function buildContactMaps(masks,width,height) {
-  const floor=blurMask25(masks.coverage,width,height,3);
-  const wide=blurMask25(masks.occlusion||new Uint8Array(width*height),width,height,12);
+export function buildContactMaps(masks,width,height,sourceSize=null) {
+  const floor=blurMask25(masks.coverage,width,height,3,sourceSize);
+  const wide=blurMask25(masks.occlusion||new Uint8Array(width*height),width,height,12,sourceSize);
   return {soft:floor.map(smooth),contact:wide.map((v,i)=>Math.max(0,Math.min(1,v-(masks.occlusion?.[i]||0)/255)))};
 }
 

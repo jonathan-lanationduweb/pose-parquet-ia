@@ -39,6 +39,8 @@ CATEGORY = {
 
 
 def confirmed(record: dict[str, Any], obj: dict[str, Any]) -> bool:
+    if obj.get("annotationMode") == "sam-assisted-review" and obj.get("humanReviewed") is not True:
+        return False
     return bool(
         obj.get("reviewed") is True
         and (
@@ -158,6 +160,11 @@ class ProposalBank:
             if ref:
                 raise ValueError("Provenance automatique incompatible avec le mode manuel")
             return None
+        if obj.get("annotationMode") == "sam-assisted-review":
+            from scripts.sam2_annotation_v6 import read_proposal
+
+            mask = read_proposal(self.sources, scene, ref)
+            return mask if obj.get("useProposal") is True else None
         if obj.get("annotationMode") != "assisted-review" or not isinstance(ref, dict):
             raise ValueError("Provenance de révision assistée requise")
         for entry in self.entries(scene):

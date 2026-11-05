@@ -38,6 +38,7 @@ travailleurs, ce qui n'est pas le sujet de cette passe.
 from __future__ import annotations
 
 import os
+import threading
 import time
 from contextlib import suppress
 from typing import Any
@@ -132,6 +133,11 @@ def semantic_labels_chunked(
     return labels
 
 
+#: Un modèle compilé n'accepte pas deux inférences simultanées : la passe
+#: qualité (en arrière-plan) et une nouvelle analyse passent par ce verrou.
+_VERROU_MODELE = threading.RLock()
+
+
 class OneFormerFloor:
     """OneFormer ADE20K : segmentation sémantique à 150 classes."""
 
@@ -186,6 +192,34 @@ class OneFormerFloor:
         _charges[cache_key] = (processeur, modele)
         return processeur, modele, ms
 
+    def probabilite_sol(self, entree_rgb: np.ndarray) -> np.ndarray:
+        """Probabilité de sol pour une entrée déjà à la taille du modèle.
+
+        Sert à la seconde passe haute résolution (`floor_highres`) : la tuile
+        arrive aux dimensions d'entrée, sans réduction ni marge.
+        """
+        from PIL import Image
+
+        torch = _torch()
+        processeur, modele, _ = self._charger()
+        entrees = processeur(
+            images=Image.fromarray(entree_rgb), task_inputs=["semantic"],
+            return_tensors="pt", do_resize=False,
+        )
+        entrees = {key: value.to(modele.device) for key, value in entrees.items()}
+        with _VERROU_MODELE, torch.inference_mode():
+            # Le profil compilé (paysage / carré) se choisit sous le verrou :
+            # une autre analyse a pu le changer entre-temps.
+            if hasattr(modele, "select_shape"):
+                modele.select_shape(entree_rgb.shape[:2])
+            sorties = modele(**entrees)
+            if hasattr(sorties, "floor_probability"):
+                return np.asarray(sorties.floor_probability[0], dtype=np.float32)
+            _, probabilite = semantic_labels_chunked(
+                sorties, entree_rgb.shape[:2], return_confidence=True
+            )
+        return np.asarray(probabilite[0].cpu().numpy(), dtype=np.float32)
+
     def segment(self, image_rgb: np.ndarray) -> FloorSegmentationResult:
         from PIL import Image
 
@@ -231,7 +265,11 @@ class OneFormerFloor:
         entrees = {key: value.to(modele.device) for key, value in entrees.items()}
         preprocess_ms = (time.perf_counter() - t0) * 1000
         t0 = time.perf_counter()
-        with torch.inference_mode():
+        with _VERROU_MODELE, torch.inference_mode():
+            # Même profil que celui choisi plus haut : la passe haute résolution
+            # a pu le changer entre-temps, depuis un autre fil.
+            if hasattr(modele, "select_shape"):
+                modele.select_shape(original_shape)
             sorties = modele(**entrees)
         infer_ms = getattr(sorties, "inference_ms", (time.perf_counter() - t0) * 1000)
         t0 = time.perf_counter()

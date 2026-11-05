@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="fr">
 <head>
+<script>try{const saved=localStorage.getItem('pp-interface-theme');document.documentElement.dataset.theme=saved==='dark'||saved==='light'?saved:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch{document.documentElement.dataset.theme='light';}</script>
+<link rel="stylesheet" href="../web/product/theme.css">
+<script type="module" src="../web/product/theme.js"></script>
   <link rel="icon" type="image/svg+xml" href="../web/assets/favicon.svg" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -140,10 +143,9 @@
   .brand { display: flex; align-items: center; gap: 9px; margin-right: auto; }
   .mark {
     width: 25px; height: 25px; display: grid; place-items: center;
-    background: linear-gradient(145deg, #e9e5dd, #d3ccbf);
-    border-radius: 7px; transform: rotate(45deg);
+    flex: none;
   }
-  .mark svg { transform: rotate(-45deg); }
+  .mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .brand h1 { margin: 0; font: 400 17px/1 Georgia, "Times New Roman", serif; }
   .brand p { margin: 2px 0 0; font-size: 9.5px; color: var(--ink-4); }
 
@@ -630,9 +632,7 @@
   <header>
     <div class="brand">
       <span class="mark" aria-hidden="true">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="#453f36">
-          <path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z" />
-        </svg>
+        <img src="../web/assets/favicon.svg" width="25" height="25" alt="" />
       </span>
       <div>
         <!-- La marque n'est pas le titre de la page : le titre est ce que la
@@ -656,6 +656,11 @@
         <path d="M12 20.5s-7.5-4.7-7.5-10.2A4.3 4.3 0 0112 7a4.3 4.3 0 017.5 3.3c0 5.5-7.5 10.2-7.5 10.2z" />
       </svg>
       <span class="lbl">Favoris</span> <span class="cnt hidden" id="favCount">0</span>
+    </button>
+    <button class="hbtn" id="hTheme" type="button" aria-pressed="false" aria-label="Passer au mode sombre" title="Passer au mode sombre">
+      <svg class="moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.8 13.2A9 9 0 0110.8 3.1a9 9 0 1010 10.1z"/></svg>
+      <svg class="sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <span class="lbl">Sombre</span>
     </button>
     <button class="hbtn" id="hMenu" type="button" aria-expanded="false" aria-label="Menu">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -1025,6 +1030,8 @@
   import { installVisit } from '../web/product/visit-mode.js';
   window.addEventListener('load', () => installVisit(() => window.__concept));
 
+  window.addEventListener('load', () => import('../web/product/render-quality.js').then(m=>m.installRenderQuality(()=>window.__concept)));
+  window.addEventListener('load', () => import('../web/product/placement-controls.js').then(m=>m.installPlacementControls(()=>window.__concept)));
   window.addEventListener('load', () => { if(window.__concept?.DEV) import('../web/product/geometry-review.js').then(m=>m.installGeometryReview(()=>window.__concept)); });
   window.__localEngineFactory = createLocalRenderer;
   window.__roomAnalysis = { createRoomAnalysisClient, apiBase, resumerAnalyse, sceneExperimentale, RAISONS };
@@ -1181,7 +1188,8 @@
       if (!p) return;
       if (p.materialFidelity !== 'exact') p.representativeProfile = p.renderProfile || null;
       p.renderable = true;
-      p.materialFidelity = 'exact';
+      p.materialFidelity = m.fidelity === 'photo-derived' ? 'representative' : 'exact';
+      p.materialSourceKind = m.fidelity || 'exact';
       p.pattern = p.pattern || m.pattern;
       p.widthMm = p.widthMm || m.widthMm;
       p.lengthMm = p.lengthMm || m.lengthMm;
@@ -2011,6 +2019,11 @@
        * savoir qu'il avait abouti. Le moteur local, lui, rend une promesse
        * qui se resout quand la scene est reellement installee. On l'attend.
        */
+      invalidateRoom(id) {
+        studio?.invalidateRoom?.(id);
+        if(engineScene===id)engineScene=null;
+        sceneRevision+=1;renderCache.clear();activeFrame=null;
+      },
       openRoom(sceneId) {
         if (mode !== 'live' || !studio) return Promise.resolve(false);
         return enFile(async () => {
@@ -2101,12 +2114,13 @@
        * difference entre « chaud » et « froid » dans les mesures.
        */
       applyProfile(profile, orientationDeg) {
-        if (mode !== 'live' || !studio) return Promise.resolve(null);
+        if (mode !== 'live' || !studio || !studio.placementResolved) return Promise.resolve(null);
         return enFile(() => this.applyProfileMaintenant(profile, orientationDeg));
       },
 
       /* Le corps, hors file : ne l'appeler que depuis `applyProfile`. */
       async applyProfileMaintenant(profile, orientationDeg) {
+        if(!studio?.placementResolved)return null;
         if (mode !== 'live' || !studio) return null;
         const t0 = performance.now();
         const key = getRenderStateKey(profile, orientationDeg);
@@ -2175,9 +2189,23 @@
       diagnosticForegroundOverlayFrame() { return DEV ? studio?.diagnosticForegroundOverlayFrame() : null; },
       diagnosticCompositeFrame(mode=0) { return DEV ? studio?.diagnosticCompositeFrame(mode,activeProfile,activeAngle) : Promise.resolve(null); },
       diagnosticForegroundFrame() { return DEV ? studio?.diagnosticForegroundFrame(activeProfile,activeAngle) : Promise.resolve(null); },
+      diagnosticFlatFrame(profile=null,angle=activeAngle) { return DEV ? studio?.diagnosticFlatFrame(profile||activeProfile,angle) : Promise.resolve(null); },
       diagnosticNeutralFrame() { return DEV ? studio?.diagnosticNeutralFrame(activeProfile,activeAngle) : Promise.resolve(null); },
         diagnosticUnlitFrame() { return DEV ? studio?.diagnosticUnlitFrame(activeProfile,activeAngle) : Promise.resolve(null); },
       geometryDiagnostics(profile = activeProfile, angle = activeAngle) { return studio && typeof studio.geometryDiagnostics === 'function' ? studio.geometryDiagnostics(profile, angle) : null; },
+      renderQualityDiagnostics(){return studio?.renderQualityDiagnostics()||null;},
+      setSampling(options){if(!DEV)return false;studio?.setSampling(options);sceneRevision+=1;renderCache.clear();return true;},
+      async refineResolution(request,profile,angle){return enFile(async()=>{if(!studio?.placementResolved)return null;const changed=await studio.refineResolution(request);if(!changed)return null;sceneRevision+=1;renderCache.clear();activeFrame=null;return this.applyProfileMaintenant(profile,angle);});},
+      async exportSource(profile,angle){return enFile(async()=>{if(!studio?.placementResolved)return null;const q=studio.renderQualityDiagnostics();await studio.refineResolution({pixelWidth:q.source.width,pixelHeight:q.source.height});sceneRevision+=1;renderCache.clear();activeFrame=null;return this.applyProfileMaintenant(profile,angle);});},
+      get placementKey(){return studio?.placementKey;},
+      placementSnapshot(){return studio?.placementSnapshot();},
+      beginPlacement(){studio?.beginPlacement();activeFrame=null;renderCache.clear();},
+      cancelPlacement(){studio?.cancelPlacement();sceneRevision+=1;renderCache.clear();activeFrame=null;},
+      get placementResolved(){return studio?.placementResolved===true;},
+      confirmPlacement(options){const ok=studio?.confirmPlacement(options);if(ok){sceneRevision+=1;renderCache.clear();activeFrame=null;}return ok;},
+      diagnosticPlacementFrame(profile=null,angle=0){return DEV?studio?.diagnosticPlacementFrame(profile,angle):Promise.resolve(null);},
+      get placementQuality() { return studio?.placementQuality || null; },
+      adjustPlacement(options) { const ok=studio?.adjustPlacement(options); if(ok){sceneRevision+=1;renderCache.clear();activeFrame=null;} return ok; },
       get geometryValidation() { return studio?.geometryValidation || null; },
       get canvas() { return activeFrame || (studio && studio.canvas); },
     };
@@ -2241,7 +2269,7 @@
 
   $('photo').addEventListener('load', () => {
     // Intrinsic dimensions may arrive after the first fit; preserve later user gestures.
-    if (!viewportUserMoved) { if (compactViewport()) fitMobile(false); else fitToView(false); }
+    if (!viewportUserMoved) fitAll(false);
     else setVp(state.vp, false);
   });
 
@@ -2280,9 +2308,10 @@
   /* Plancher d'un GESTE de zoom : jamais sous la couverture, et jamais plus
      bas qu'on n'est deja. Depuis « Ajuster » (z < 1), zoomer en arriere ne
      fait donc rien — et ne saute surtout pas a 100 %. */
-  const zoomFloor = () => Math.min(ZOOM_MIN, state.vp.z);
+  const zoomFloor = () => zContain();
+  function zoomCeiling(){const q=adapter.renderQualityDiagnostics?.(),b=sceneSize();if(!q?.source?.width)return ZOOM_MAX;return Math.max(zContain(),Math.min(ZOOM_MAX,Math.min((q.rasterLimit?.width||q.source.width)/b.w,(q.rasterLimit?.height||q.source.height)/b.h)/(fitScale()*Math.max(1,devicePixelRatio||1))));}
 
-  /** Borne la translation : l'image couvre toujours le cadre, ou se centre.
+  /** Borne la translation en conservant le point du geste dans les marges.
    *
    * `state.insetBas` (LOT PHOTO.3) : la hauteur du tiroir ouvert, en pixels
    * du cadre. Tant qu'il est ouvert, la photo peut REMONTER d'autant : le bas
@@ -2297,8 +2326,8 @@
     const dh = h * s;
     const hauteur = b.height - Math.max(0, state.insetBas || 0);
     const out = { z: v.z, x: v.x, y: v.y };
-    out.x = dw <= b.width ? (b.width - dw) / 2 : Math.min(0, Math.max(b.width - dw, v.x));
-    out.y = dh <= hauteur ? (hauteur - dh) / 2 : Math.min(0, Math.max(hauteur - dh, v.y));
+    out.x = dw <= b.width ? Math.max(0,Math.min(b.width-dw,v.x)) : Math.min(0, Math.max(b.width - dw, v.x));
+    out.y = dh <= hauteur ? Math.max(0,Math.min(hauteur-dh,v.y)) : Math.min(0, Math.max(hauteur - dh, v.y));
     return out;
   }
 
@@ -2321,11 +2350,12 @@
       el.style.height = `${h}px`;
       el.style.transform = t;
     });
-    $('zLevel').textContent = `${Math.round(state.vp.z * 100)} %`;
+    $('zLevel').textContent = `${Math.round(state.vp.z / zContain() * 100)} %`;
     $('zOut').disabled = state.vp.z <= zoomFloor() + 1e-4;
-    $('zIn').disabled = state.vp.z >= ZOOM_MAX - 1e-4;
+    $('zIn').disabled = state.vp.z >= zoomCeiling() - 1e-4;
     /* « Ajuster » n'a de sens que si la photo deborde du cadre. */
     $('zFit').disabled = state.vp.z <= zContain() + 1e-4;
+    window.dispatchEvent(new Event('pp:view-transform'));
   }
 
   function setVp(next, animate) {
@@ -2393,7 +2423,8 @@
   /** Toute la photo : des bandes, mais rien de coupe. Sur demande seulement. */
   function fitAll(animate) {
     pendingFit = false;
-    setVp({ z: zContain(), x: 0, y: 0 }, animate);
+    const b=stageBox(),{w,h}=sceneSize(),sc=containScale();
+    setVp({ z: zContain(), x: (b.width-w*sc)/2, y: (b.height-Math.max(0,state.insetBas||0)-h*sc)/2 }, animate);
   }
 
   /* Le recentrage d'ouverture est differe d'une frame, le temps que le cadre
@@ -2407,7 +2438,7 @@
     /* Un timer, pas requestAnimationFrame : un onglet en arriere-plan ne
        peint pas, donc ses rAF ne se declenchent pas — et l'ajustement ne se
        ferait jamais. Le rAF sert a peindre, pas a porter de l'etat. */
-    setTimeout(() => { if (pendingFit) { if (compactViewport()) fitMobile(false); else fitToView(false); } }, 0);
+    setTimeout(() => { if (pendingFit) fitAll(false); }, 0);
   }
 
   /** Zoome en gardant le point (px, py) du cadre sous le curseur. */
@@ -2418,7 +2449,7 @@
     const b = stageBox();
     const cx = px == null ? b.width / 2 : px;
     const cy = py == null ? b.height / 2 : py;
-    const z = Math.min(ZOOM_MAX, Math.max(zoomFloor(), state.vp.z * factor));
+    const z = Math.min(zoomCeiling(), Math.max(zoomFloor(), state.vp.z * factor));
     const s0 = fitScale() * state.vp.z;
     const s1 = fitScale() * z;
     if (!s0) return;
@@ -2434,7 +2465,7 @@
   const pointers = new Map();
   let pinch = null;
 
-  const GESTES_EXCLUS = '#zoombar, #nav, #tools, #card, #cardB, #noscene, #floorTools, #status, #split, #compareViewControls, #comparisonSides, .veil, .visit-layer';
+  const GESTES_EXCLUS = '#placementAdjust, #placementControlOverlay, #placementControlPanel, #zoombar, #nav, #tools, #card, #cardB, #noscene, #floorTools, #status, #split, #compareViewControls, #comparisonSides, .veil, .visit-layer';
   function onDown(e) {
     pendingSceneFocus = null;
     /* Toute barre de commandes posée SUR la scène est exclue du glisser. La
@@ -2450,7 +2481,7 @@
     $('stage').classList.add('grabbing');
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
-      pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), z: state.vp.z };
+      const box=stageBox(),mid={x:(a.x+b.x)/2-box.left,y:(a.y+b.y)/2-box.top};pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), z: state.vp.z,anchor:window.__viewTransform.viewportToImage(mid) };
     }
   }
 
@@ -2465,8 +2496,8 @@
       const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
       if (pinch.dist > 4) {
         const mid = { x: (p1.x + p2.x) / 2 - b.left, y: (p1.y + p2.y) / 2 - b.top };
-        const target = Math.min(ZOOM_MAX, Math.max(zoomFloor(), pinch.z * (dist / pinch.dist)));
-        zoomAt(target / state.vp.z, mid.x, mid.y, false);
+        const target = Math.min(zoomCeiling(), Math.max(zoomFloor(), pinch.z * (dist / pinch.dist)));
+        const scale=fitScale()*target;setVp({z:target,x:mid.x-pinch.anchor.x*scale,y:mid.y-pinch.anchor.y*scale},false);
       }
       return;
     }
@@ -2573,7 +2604,7 @@
      11 px de vide, parce que rien n'avait reborne le viewport. */
   const reborner = () => {
     if (!state.source) return;
-    if (!viewportUserMoved && state.vp.z === 1) { if (compactViewport()) fitMobile(false); else fitToView(false); }
+    if (!viewportUserMoved) fitAll(false);
     else setVp(state.vp, false);
   };
   // Safari distingue la hauteur de mise en page de la zone réellement visible.
@@ -2713,6 +2744,7 @@
   /** L'état du produit à l'écran, pour la clef courante. */
   function etatApplication() {
     if (!state.source || photoSansScene()) return 'idle';
+    if(!adapter.placementResolved)return 'calibrating';
     const key = appliedKey();
     if (state.applied.key === key) return 'rendered';
     if (state.produitErreur && state.produitErreur.key === key) return 'error';
@@ -2744,6 +2776,7 @@
       return;
     }
     const key = appliedKey();
+    if(adapter.scene!==entry.id||!adapter.placementResolved){$('clipA').classList.add('hidden');$('after').width=0;state.applied={key:null,source:null};}
     if (state.applied.key === key && state.applied.source === 'live') { paintChrome(); return; }
     if (state.produitErreur && state.produitErreur.key !== key) produitEchec(null);
 
@@ -2752,7 +2785,7 @@
        visible pendant que le nouveau se prépare) ; une autre pièce, elle,
        vide la couche — son sol n'a rien à faire sur cette photo. */
     if (state.applied.key !== key) {
-      const drew = statiqueExacte() && drawStatic('after', entry.id, state.productId);
+      const drew = adapter.placementResolved && adapter.scene===entry.id && statiqueExacte() && drawStatic('after', entry.id, state.productId);
       if (drew) state.applied = { key, source: 'static' };
       else {
         /* Garder l'image d'avant n'a de sens que si une nouvelle arrive :
@@ -2809,6 +2842,8 @@
         const ouverte = await adapter.openRoom(entry.id);
         if (!ouverte) throw new Error('piece_non_ouverte');
       }
+      if(state.intent!==intent||appliedKey()!==key)return {stalePlacement:true};
+      if(!adapter.placementResolved){window.dispatchEvent(new CustomEvent('placement-required',{detail:{scene:entry.id}}));return {placementPending:true};}
       if (adapter.geometryValidation?.status === 'failed') { $('clipA').classList.add('hidden'); throw new Error('geometry_failed'); }
       return adapter.applyProfile({ ...product().renderProfile, scale: state.floorScale }, state.orientationDeg);
     })();
@@ -2817,7 +2852,7 @@
        gardes : la clef (c'est bien ce sol, dans cette pièce) ET le jeton
        (aucune autre intention n'est passée entre-temps). */
     const presenter = (canvas) => {
-      if (!canvas || appliedKey() !== key || state.intent !== intent) return false;
+      if (!canvas || !adapter.placementResolved || appliedKey() !== key || state.intent !== intent) return false;
       beginFade();
       if (!paintLayer('after', canvas)) return false;
       state.applied = { key, source: 'live' };
@@ -2848,6 +2883,10 @@
       travail.then((c) => {
         if (state.applyGen === gen && presenter(c)) { paintChrome(); applyTransform(); }
       }, () => {});
+    } else if(issue?.stalePlacement){
+      // A newer photo/product intent owns the pending step.
+    } else if(issue?.placementPending){
+      $('clipA').classList.add('hidden');state.applied={key:null,source:null};
     } else if (issue && issue.erreur) {
       echouer(issue.erreur);
     } else if (!presenter(issue) && !issue) {
@@ -2874,6 +2913,7 @@
 
   /** Prepare la version B de la comparaison, dans son VRAI etat. */
   async function applyCompareB() {
+    if(!adapter.placementResolved)return;
     if (!state.compare || photoSansScene()) {
       $('vpB').classList.add('hidden');
       state.appliedB = { key: null, source: null };
@@ -2922,7 +2962,7 @@
   /** Tout ce qui entoure la pièce : découpage, cartes, capsules. */
   function paintChrome() {
     const uploaded = state.source === 'uploaded';
-    const hasRender = Boolean($('after').width) && !photoSansScene() && adapter.geometryValidation?.status !== 'failed';
+    const hasRender = adapter.placementResolved && Boolean($('after').width) && !photoSansScene() && adapter.geometryValidation?.status !== 'failed';
 
     /* Avant/après et comparaison partagent le même séparateur : un seul
        geste, jamais deux contrôles concurrents. Le découpage est posé sur
@@ -2969,11 +3009,12 @@
        l'acces au catalogue. Sur une piece de demonstration dont le rendu
        n'est pas encore arrive, non : il arrive, et la capture est deja a
        l'ecran. */
-    const approximate = uploaded && state.photoScene?.status === 'approximate_render'
+    const placementAwaiting = Boolean(adapter.placementQuality) && !adapter.placementResolved;
+    const approximate = !adapter.placementResolved && uploaded && state.photoScene?.status === 'approximate_render'
       && !state.photoScene.accepted && !state.photoScene.userAdjusted;
     $('noscene').classList.toggle('approximate-result', Boolean(approximate && hasRender));
-    $('noscene').classList.toggle('hidden', !(uploaded && (!hasRender || approximate)));
-    paintNoscene(uploaded && (!hasRender || approximate));
+    $('noscene').classList.toggle('hidden', placementAwaiting || !(uploaded && (!hasRender || approximate)));
+    paintNoscene(!placementAwaiting && uploaded && (!hasRender || approximate));
     if (typeof mesurerBarre === 'function') mesurerBarre();
     applyTransform();
 
@@ -3175,7 +3216,8 @@
 
   function paintStatus() {
     const geometry = adapter.geometryValidation;
-    const conf = geometry?.status === 'degraded' ? {kind:'doubt',text:'Sol détecté approximativement'} : geometry?.status === 'failed' ? {kind:'doubt',text:'Perspective à ajuster'} : ANALYSIS[state.analysis];
+    const placementState=adapter.placementQuality?.state;
+    const conf = adapter.placementQuality?.resolvedBy === 'automatic-preview' ? {kind:'doubt',text:'Perspective estimée · ajustement facultatif'} : adapter.placementResolved && adapter.placementQuality?.resolvedBy ? {kind:'doubt',text:'Perspective validée · échelle estimée'} : placementState === 'PLACEMENT_MANUAL_REVIEW' ? {kind:'doubt',text:'Perspective à ajuster · rendu approximatif'} : placementState === 'PLACEMENT_APPROXIMATE' ? {kind:'doubt',text:'Perspective estimée · échelle supposée'} : geometry?.status === 'degraded' ? {kind:'doubt',text:'Sol détecté approximativement'} : geometry?.status === 'failed' ? {kind:'doubt',text:'Perspective à ajuster'} : ANALYSIS[state.analysis];
     const glyph = conf.kind === 'ok'
       ? '<path d="M20 6L9 17l-5-5" />'
       : '<path d="M12 8v5" /><path d="M12 16.4v.2" />';
@@ -3321,7 +3363,9 @@
 
   /** Conserver le produit seulement lorsque la nouvelle surface est compatible. */
   function openRoom(id) {
+    window.dispatchEvent(new Event('placement-source-change'));
     if (!DEMO_ROOMS.some((r) => r.id === id)) return false;
+    adapter.invalidateRoom?.(id);
     state.intent += 1;
     state.source = 'demo';
     state.roomId = id;
@@ -3561,9 +3605,21 @@
       ? window.__roomAnalysis.sceneExperimentale(r.analysis) : null;
     journal('analyse:fin', { statut: resume.etat, scene: xp ? xp.status : null, confiance: xp ? xp.confidence : null, ms: totalMs });
     if (xp && xp.scene) {
-      await poserScenePhoto(xp, jeton, r.analysis);
       const refinement = xp.provenance?.refinement;
-      if (refinement?.status === 'pending') void suivreQualite(refinement.token, jeton, r.analysis);
+      if (refinement?.status === 'pending') {
+        // Keep the source photo until the quality result and camera selection finish.
+        state.photoScene = {raw:null,status:'quality_pending',posee:false,qualityPassStatus:'pending'};
+        state.applied = {key:null,source:null}; state.appliedB = {key:null,source:null};
+        $('clipA').classList.add('hidden');
+        poserAnalyse({status:'analyzing',texte:'Vérification du sol et de la perspective…'});
+        const ready = await suivreQualite(refinement.token, jeton, r.analysis);
+        if (!ready && jeton === state.photoGeneration && state.source === 'uploaded') {
+          poserAnalyse({status:'error',texte:'La vérification qualité n’a pas abouti. Réessayez ou ajustez le sol.'});
+        }
+      } else {
+        await poserScenePhoto(xp, jeton, r.analysis);
+        if(state.photoScene)state.photoScene.qualityPassStatus='not-requested';
+      }
     }
     else if (xp) {
       /* Aucun sol : la photo reste, et la correction manuelle est offerte. */
@@ -3594,17 +3650,19 @@
         const updated = {...analysis, experimental: result.experimental};
         const final = window.__roomAnalysis.sceneExperimentale(updated);
         if (!final) return;
-        poserAnalyse({analysis: updated});
+        const summary = window.__roomAnalysis.resumerAnalyse(updated);
+        poserAnalyse({analysis: updated,status:summary.etat,texte:summary.texte});
         const first = state.photoScene?.firstRenderMs;
         await poserScenePhoto(final, jeton, updated);
         if (state.photoScene) {
-          state.photoScene.firstRenderMs = first;
+          if (Number.isFinite(first)) state.photoScene.firstRenderMs = first;
           state.photoScene.qualityUpdateMs = Math.round(performance.now() - started);
+          state.photoScene.qualityPassStatus = 'complete';
         }
         journal('scene:quality-pass', {ms: Math.round(performance.now() - started)});
-        return;
+        return true;
       }
-    } catch { /* The coarse result remains usable when refinement is unavailable. */ }
+    } catch { /* A failed pending quality pass must not reveal the coarse render. */ }
     finally { void client.discardRefinement(token); }
   }
 
@@ -3754,6 +3812,7 @@
       toast('Formats acceptés : JPEG, PNG, WebP');
       return;
     }
+    window.dispatchEvent(new Event('placement-source-change'));
     releaseUpload();
     const url = URL.createObjectURL(file);
     /* Deux imports rapproches : la premiere lecture peut aboutir APRES la
@@ -4867,8 +4926,8 @@
     getRenderStateKey: (profile, deg) => adapter.getRenderStateKey(profile, deg),
     ORIENTATIONS, ORIENT_PRESETS, normDeg, paintDial, setOrientation,
     ENGINE_URL, CAPABILITIES_NONE,
-    ZOOM_MIN, ZOOM_MAX, sceneSize, fitScale, containScale, zContain, zoomFloor, fitAll,
-    cssScale, clamp, applyTransform,
+    ZOOM_MIN, ZOOM_MAX, zoomCeiling, sceneSize, fitScale, containScale, zContain, zoomFloor, fitAll,
+    cssScale, clamp, applyTransform, retainCalibrationView:()=>{pendingSceneFocus=null;},
     setVp, fitToView, zoomAt, setImmersive, onWheel, onDown, onMove, onUp, onDouble,
     paint, paintCard, paintCatalogue, paintCustom, paintRoomSheet, paintQuick,
     setRoomLibrary, openRoomCategory, scenesCategorie, ROOM_CATEGORIES,

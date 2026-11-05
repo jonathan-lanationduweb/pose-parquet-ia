@@ -1,8 +1,8 @@
-/** DEV-only, source-image coordinates. No independent camera or mask estimate. */
+/** Source-image diagnostics; assisted placement also reuses the metric grid. */
 import {projectionRuntime,floorQuad} from '../scene/metric-runtime.js';
 import {physicalPattern,patternCellMeters} from '../scene/world-pattern.js';
 import {patternProfile,TILE_METERS} from '../scene/texture.js';
-export const DEBUG_FLAGS=Object.freeze(['debugGrid','debugMasks','debugCamera','debugFloorPlane','debugScale','debugPattern']);
+export const DEBUG_FLAGS=Object.freeze(['debugGrid','debugMasks','debugCamera','debugFloorPlane','debugScale','debugPattern','debugOcclusionSafety']);
 const make=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
 function line(ctx,a,b,color,width=2,dash=[]){
  if(!a||!b||![a.x,a.y,b.x,b.y].every(Number.isFinite))return;
@@ -87,11 +87,17 @@ export function buildDiagnosticLayers(snapshot,flags=DEBUG_FLAGS){
  if(!Array.isArray(flags)||flags.some(k=>!DEBUG_FLAGS.includes(k)))throw Error('Unknown diagnostic flag');
  const {scene,masks,size:{width:w,height:h}}=snapshot;
  const layers={},metadata={imageSize:{width:w,height:h},gridSpacingMeters:.5,cameras:[],scale:scaleData(snapshot),warnings:[]};
+ metadata.occlusionSafety=masks.occlusionSafety||null;
  const enabled=name=>flags.includes(name),canvas=name=>layers[name]||(layers[name]=make(w,h));
  for(const flag of flags)canvas(flag);
  if(enabled('debugMasks')){
   const c=canvas('debugMasks'),ctx=c.getContext('2d'),im=ctx.createImageData(w,h),floor=masks.coverage,occ=masks.occlusion;
   for(let i=0;i<floor.length;i++){const f=floor[i]/255,o=(occ?.[i]||0)/255,over=Math.min(f,o),p=i*4;im.data[p]=Math.round(255*o);im.data[p+1]=Math.round(210*f*(1-o));im.data[p+2]=Math.round(255*over);im.data[p+3]=Math.round(120*Math.max(f,o));}
+  ctx.putImageData(im,0,0);
+ }
+ if(enabled('debugOcclusionSafety')){
+  const ctx=canvas('debugOcclusionSafety').getContext('2d'),im=ctx.createImageData(w,h),f=masks.coverage,c=masks.confirmedOccluderMask,u=masks.uncertainOccluderMask,t=masks.contactProtectionMask;
+  for(let i=0;i<f.length;i++){const p=i*4;if(c?.[i]){im.data[p]=255;im.data[p+3]=Math.round(c[i]*.65);}else if(t?.[i]){im.data[p]=255;im.data[p+1]=230;im.data[p+3]=Math.round(t[i]*.8);}else if(u?.[i]){im.data[p]=255;im.data[p+1]=130;im.data[p+3]=Math.round(u[i]*.8);}else if(f[i]){im.data[p+1]=210;im.data[p+3]=60;}}
   ctx.putImageData(im,0,0);
  }
  scene.floorZones.forEach((zone,index)=>{
@@ -133,6 +139,17 @@ export function buildDiagnosticLayers(snapshot,flags=DEBUG_FLAGS){
  });
  if(enabled('debugScale')){
   const ctx=canvas('debugScale').getContext('2d');
+  metadata.metricRulers=[];
+  for(const zone of scene.floorZones){const rt=projectionRuntime(zone.plane,w,h);if(!rt)continue;
+   const anchor=rt.floor.pixelToFloorLocal({x:w*.5,y:h*.86},rt.camera);if(!anchor)continue;
+   for(const [i,length]of[.1,.5,1].entries())for(const axis of['u','v']){
+    const start={u:anchor.u+(axis==='v'?i*.15:0),v:anchor.v+(axis==='u'?i*.15:0)};
+    const end={...start,[axis]:start[axis]+length};
+    const a=rt.camera.project(rt.floor.floorLocalToWorld(start.u,start.v)),b=rt.camera.project(rt.floor.floorLocalToWorld(end.u,end.v));
+    if(!a||!b)continue;line(ctx,a,b,axis==='u'?'#ffe22c':'#ba77ff',2);ctx.fillStyle=axis==='u'?'#ffe22c':'#ba77ff';ctx.font='15px monospace';ctx.fillText((length===1?'1 m':length*100+' cm')+' '+axis,b.x+4,b.y-4);
+    metadata.metricRulers.push({zone:zone.id,lengthMeters:length,axis,a,b,absoluteScaleMeasured:false});
+   }
+  }
   for(const zone of metadata.scale.zones||[])for(const [name,s]of Object.entries(zone.samples||{}))if(s){
    line(ctx,s.a,s.b,'#ff65e2',3);ctx.fillStyle='#ff65e2';ctx.font=Math.max(12,w/85)+'px monospace';ctx.fillText(name+' '+s.pixels.toFixed(1)+' px',s.b.x+5,s.b.y-7);
   }

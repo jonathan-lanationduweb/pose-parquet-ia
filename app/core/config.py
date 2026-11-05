@@ -114,6 +114,25 @@ class Settings(BaseSettings):
     #: il n'y en a pas pour cette chaîne — c'est une borne de prudence.
     experimental_floor_min_confidence: float = Field(default=0.55, ge=0.0, le=1.0)
 
+    #: Seconde passe haute résolution sur le bord du sol, dans la passe QUALITÉ
+    #: seulement (la passe rapide n'est pas ralentie). Le modèle voit la photo
+    #: à 512 px et rend ses masques sur une grille quatre fois plus petite :
+    #: une case couvre 12,5 px d'une photo de 1 600 px. Relancé sur des tuiles
+    #: du bord à l'échelle ×2, la case tombe à 8 px (mesuré le 3 novembre 2026
+    #: sur le petit bureau : erreur de bord moyenne 10,1 → 7,1 px, pieds et
+    #: tuyaux détectés 70 → 84 %). Voir docs/highres-boundary-v1.md.
+    highres_boundary: bool = True
+    highres_boundary_scale: float = Field(default=2.0, ge=1.0, le=3.0)
+
+    #: Séparation sol / plinthe V3 (« bande »), passe QUALITÉ seulement : ne retire
+    #: la plinthe du sol que sur preuve forte (segments, marge, double bord aligné,
+    #: garde-fous) ; sinon masque inchangé bit pour bit. DÉSACTIVÉE par défaut
+    #: jusqu'à revue humaine. Voir docs/skirting-separation-v3.md.
+    skirting_separation: bool = False
+    skirting_resolution_normalized: bool = False
+    skirting_review_file: str = ""
+    skirting_allow_test_reviews: bool = False
+
     #: Préchauffer le candidat expérimental au démarrage, en arrière-plan.
     #: Sans effet quand `experimental_floor` est faux. Le serveur répond
     #: pendant le chargement ; `/health` dit `experimentalFloor: loading`.

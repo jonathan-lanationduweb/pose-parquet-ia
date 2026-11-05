@@ -1,3 +1,8 @@
+import {createProjectiveV2} from './projective-v2-adapter.js';
+import {rasterSize} from './render-resolution.js';
+import {resizePrepared} from './image-loader.js';
+import {initializePlacement,capturePlacement,restorePlacement,confirmPlacement,enableAutomaticPreview} from './placement-state.js';
+import {calibratePhoto,restoreCalibration} from './auto-calibration.js';
 import { decodeLightLayer } from './contact-compositor.js';
 /**
  * Rendu d'une scène — API unique, deux moteurs derrière.
@@ -79,6 +84,9 @@ function lumiereAsync(source, coverage, light) {
 export function createSceneRenderer({ prefer = 'auto' } = {}) {
   const gl = prefer === 'canvas' || !glAvailable() ? null : createGlRenderer();
   const cpu = createCanvasRenderer();
+  const params=typeof location==='undefined'?new URLSearchParams():new URLSearchParams(location.search);
+  let projective=null;
+  if(gl && params.get('presentation')!=='legacy'){try{projective=createProjectiveV2();}catch(error){console.warn('Projective V2 unavailable',error);}}
   const backend = gl ? gl.backend : cpu.backend;
 
   let scene = null;
@@ -102,6 +110,9 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
   /* Une scène installée après une autre annule l'éclairement en vol de la
      première : son résultat tardif ne doit pas écraser celui de la seconde. */
   let generationScene = 0;
+  let photoKeyCourante=null,pendingPlacement=null;
+  const placements=new Map();
+  function rememberPlacement(key,sc){if(!key)return;if(placements.size>=24&&!placements.has(key))placements.delete(placements.keys().next().value);placements.set(key,capturePlacement(sc));}
 
   /** Cartes d'éclairement, de reflets et d'ombres : refaites si le sol bouge.
    *
@@ -144,31 +155,34 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
    * Calcule pixels, masques et éclairement d'une scène. Rend l'objet tout de
    * suite sans worker, une promesse avec. N'installe rien.
    */
-  function preparer(sc, prepared, cle, layer=null) {
-    if(sc.light.lightLayer&&!layer)return decodeLightLayer(sc.light.lightLayer).then(decoded=>preparer(sc,prepared,cle,decoded));
+  function preparer(sc, prepared, cle, layer=null, photoKey=cle, preserved={}) {
+    if(sc.light.lightLayer&&!layer)return decodeLightLayer(sc.light.lightLayer).then(decoded=>preparer(sc,prepared,cle,decoded,photoKey,preserved));
     const src = prepared.canvas
       .getContext('2d', { willReadFrequently: true })
       .getImageData(0, 0, prepared.width, prepared.height);
-    const msk = chrono('C.masques', () => createSceneMasks(sc, prepared.width, prepared.height, src));
+    const msk = chrono('C.masques', () => createSceneMasks(sc, prepared.width, prepared.height, src,{width:prepared.sourceWidth||sc.image.width,height:prepared.sourceHeight||sc.image.height}));
+    if(preserved.edits)msk.restoreEdits(preserved.edits);
+    const saved=preserved.placement||(photoKey&&placements.get(photoKey));
+    const calibration = saved&&restorePlacement(sc,saved) ? Promise.resolve({}) : calibratePhoto(sc, prepared.canvas).then(()=>{initializePlacement(sc);rememberPlacement(photoKey,sc);return {};});
     const calcul = lumiereAsync(src, msk.effectiveCoverage, sc.light);
     const finir = (sh, re) => {
-      const prep = { photo: prepared, source: src, masks: msk, shading: sh, residual: re, lightLayer:layer, lightDir: lightDirection(sh) };
+      const prep = { photo: prepared, source: src, masks: msk, shading: sh, residual: re, lightLayer:layer, lightDir: lightDirection(sh), calibration: null };
       retenirPreparation(cle, prep);
       return prep;
     };
     if (!calcul) {
       const sh = chrono('J.lumiere.shading', () => buildShadingMap(src, msk.effectiveCoverage, sc.light));
       const re = chrono('J.lumiere.residus', () => buildResidualMaps(src, msk.effectiveCoverage, sh));
-      return finir(sh, re);
+      return calibration.then(c => {const prep=finir(sh,re);prep.calibration=capturePlacement(sc);return prep;});
     }
     const t0 = performance.now();
     const promesse = calcul.then(({ shading: sh, residual: re }) => {
       releve('J.lumiere.worker', performance.now() - t0);
-      return finir(sh, re);
+      return calibration.then(c => {const prep=finir(sh,re);prep.calibration=capturePlacement(sc);return prep;});
     }, () => {
       /* Worker en panne : le calcul se fait ici, comme avant. */
       const sh = buildShadingMap(src, msk.effectiveCoverage, sc.light);
-      return finir(sh, buildResidualMaps(src, msk.effectiveCoverage, sh));
+      return calibration.then(c => {const prep=finir(sh,buildResidualMaps(src,msk.effectiveCoverage,sh));prep.calibration=capturePlacement(sc);return prep;});
     }).finally(() => { if (cle && enPreparation.get(cle) === entree) enPreparation.delete(cle); });
     const entree = { photo: prepared, promesse };
     if (cle) enPreparation.set(cle, entree);
@@ -177,6 +191,9 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
 
   /** Installe une préparation sur le moteur (cartes GPU comprises). */
   function installer(prep) {
+    if(prep.calibration?.image)restorePlacement(scene,prep.calibration);else restoreCalibration(scene,prep.calibration);
+    enableAutomaticPreview(scene);
+    rememberPlacement(photoKeyCourante,scene);
     ({ source, masks, shading, residual, lightLayer } = prep);
     if (gl) { gpuPhotoSource = masks.compositeSource || source; gl.setPhoto(gpuPhotoSource); }
     installerLumiere();
@@ -184,8 +201,26 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
 
   return {
     backend,
+    setSampling(options){gl?.setSampling(options);},
+    get qualityInfo(){return {presentation:projective?.diagnostics||{engine:'legacy'},source:{width:photo?.sourceWidth||photo?.width,height:photo?.sourceHeight||photo?.height},render:{width:photo?.width,height:photo?.height},rasterLimit:photo?rasterSize(photo.sourceWidth||photo.width,photo.sourceHeight||photo.height,{maxSide:Math.min(4096,gl?.qualityInfo?.maxTextureSize||4096)}):null,photoResamplingPasses:photo?.resamplingPasses??null,colorSpace:photo?.colorSpace||'srgb',photoFormat:'RGBA8',occlusionSafety:masks?.occlusionSafety||null,mask:{width:masks?.width,height:masks?.height,format:'UNORM8'},shading:{width:shading?.width,height:shading?.height,format:'RGBA16F on GPU'},lightLayer:lightLayer?{width:lightLayer.width,height:lightLayer.height,format:'RGBA16F gain'}:null,gpu:gl?.qualityInfo||null};},
+    async ensureResolution(request={}){
+      if(!this.ready||!photo?.original)return false;
+      const policy={...request,maxSide:Math.min(4096,gl?.qualityInfo?.maxTextureSize||4096)};const target=rasterSize(photo.sourceWidth,photo.sourceHeight,policy);
+      if(target.width<=photo.width&&target.height<=photo.height)return false;
+      const next=resizePrepared(photo,policy);
+      const token=generationScene,sc=scene,edits=masks.snapshotEdits(),placement=capturePlacement(scene);
+      const prep=await preparer(sc,next,null,lightLayer,photoKeyCourante,{edits,placement});
+      if(token!==generationScene||sc!==scene)return false;
+      photo=next;buffers.clear();installer(prep);if(cleCourante)retenirPreparation(cleCourante,prep);return true;
+    },
     anisotropy: gl ? gl.anisotropy : 1,
 
+    commitPlacement() { rememberPlacement(photoKeyCourante,scene);const prep=cleCourante&&preparees.get(cleCourante);if(prep)prep.calibration=capturePlacement(scene); },
+    confirmPlacement(options) {confirmPlacement(scene,options);pendingPlacement=null;this.commitPlacement();return true;},
+    beginPlacement(){if(!pendingPlacement)pendingPlacement=capturePlacement(scene);scene.placementResolved=false;},
+    cancelPlacement(){if(pendingPlacement)restorePlacement(scene,pendingPlacement);pendingPlacement=null;},
+    get placementKey(){return photoKeyCourante;},
+    get placementResolved(){return scene?.placementResolved===true;},
     get projectionStats() { return gl ? gl.geometryStats : { quadBuilds: 0, metricDraws: 0 }; },
     get scene() {
       return scene;
@@ -208,18 +243,19 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
      * @param {object} nextScene SceneData normalisée
      * @param {{canvas:HTMLCanvasElement,width:number,height:number}} prepared
      */
-    setScene(nextScene, prepared, { cleCache = null } = {}) {
-      scene = nextScene;
+    setScene(nextScene, prepared, { cleCache = null, photoKey=cleCache } = {}) {
+      scene = nextScene;pendingPlacement=null;
+      if(prepared.original&&Math.max(prepared.width,prepared.height)>(gl?.qualityInfo?.maxTextureSize||4096))prepared=resizePrepared(prepared,{pixelWidth:prepared.width,pixelHeight:prepared.height,maxSide:Math.min(4096,gl?.qualityInfo?.maxTextureSize||4096)});
       photo = prepared;
       buffers.clear();
-      cleCourante = cleCache;
+      cleCourante = cleCache;photoKeyCourante=photoKey;
       const jeton = (generationScene += 1);
       /* Préparée d'avance (préchargement) ou en cours de préparation : on
          la reprend au lieu de la recalculer. */
       const deja = cleCache && preparees.get(cleCache);
-      if (deja && deja.photo === prepared) { installer(deja); return undefined; }
+      if (deja && deja.photo === prepared) { const saved=placements.get(photoKey);if(saved)deja.calibration=saved;installer(deja);return undefined; }
       const enVol = cleCache && enPreparation.get(cleCache);
-      const calcul = enVol && enVol.photo === prepared ? enVol.promesse : preparer(nextScene, prepared, cleCache);
+      const calcul = enVol && enVol.photo === prepared ? enVol.promesse : preparer(nextScene, prepared, cleCache,null,photoKey);
       if (!(calcul instanceof Promise)) { installer(calcul); return undefined; }
       /* Dans le worker : la page reste vivante. La scène n'est « prête »
          qu'avec son éclairement — `ready` reste faux d'ici là, et
@@ -239,13 +275,13 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
      * rien : le calcul figerait la page, ce qu'un préchargement ne doit
      * jamais faire.
      */
-    precharger(nextScene, prepared, cleCache) {
+    precharger(nextScene, prepared, cleCache,photoKey=cleCache) {
       if (!cleCache || !obtenirWorkerLumiere()) return Promise.resolve(false);
       const deja = preparees.get(cleCache);
       if (deja && deja.photo === prepared) return Promise.resolve(true);
       const enVol = enPreparation.get(cleCache);
       if (enVol && enVol.photo === prepared) return enVol.promesse.then(() => true, () => false);
-      const calcul = preparer(nextScene, prepared, cleCache);
+      const calcul = preparer(nextScene, prepared, cleCache,null,photoKey);
       return calcul instanceof Promise ? calcul.then(() => true, () => false) : Promise.resolve(true);
     },
 
@@ -320,6 +356,7 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
      */
     async preparer(config, perSurface) {
       if (!this.ready || !config || !config.material) return false;
+      if(scene.placementResolved===false&&!(config.diagnosticPlacementPreview&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('dev')==='1'))return false;
       if (scene.geometryValidation?.status === 'failed' || scene.floorZones.every(z => z.plane.projection?.status === 'NEEDS_MANUAL_GEOMETRY')) return false;
       await Promise.all(scene.surfaces.map((surface) => {
         const entry = (perSurface && perSurface.get(surface.id)) || config;
@@ -334,11 +371,12 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
       scene.surfaces.forEach((surface) => {
         const entry = (perSurface && perSurface.get(surface.id)) || config;
         if (!entry || !entry.material) return;
-        const maps = materialMaps(entry.material, entry);
+        const physical={...entry,scale:(entry.scale||1)*(scene.placementScale||1)};
+        const maps = materialMaps(entry.material, physical);
         // `null` : les cartes se fabriquent dans le worker. On ne peint pas
         // cette surface maintenant ; l'application sera prévenue et repeindra.
         if (!maps) { this.enAttente = true; return; }
-        map.set(surface.id, { material: entry.material, config: entry, maps });
+        map.set(surface.id, { material: entry.material, config: physical, maps });
       });
       return map;
     },
@@ -352,6 +390,7 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
      */
     paint(target, config, perSurface, step = 1) {
       if (!this.ready || !config || !config.material) return false;
+      if(scene.placementResolved===false&&!(config.diagnosticPlacementPreview&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('dev')==='1'))return false;
       if (scene.geometryValidation?.status === 'failed' || scene.floorZones.every(z => z.plane.projection?.status === 'NEEDS_MANUAL_GEOMETRY')) return false;
       mark('paint:debut');
       const { width, height } = photo;
@@ -363,13 +402,24 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
       const surfaces = this.surfacesFor(config, perSurface);
       if (!surfaces.size) return false;
 
+      // V2 consumes the live photo, masks and confirmed geometry. Diagnostic
+      // modes keep the reference renderer; no calibration or AI is rerun here.
+      const diagnostic=Object.keys(config).some(k=>k.startsWith('diagnostic')&&config[k]);
+      if(projective && !diagnostic){
+        let painted=false;
+        try{painted=projective.draw({source:masks.compositeSource||source,masks,scene,surfaces,target,shading,residual});}catch(error){projective.reportFailure(error);}
+        if(painted){
+          mark('paint:fin');mesure(`paint.projective-v2.q${step}`,'paint:debut','paint:fin');return true;
+        }
+      }
+
       // Le masque a pu changer depuis le dernier rendu (poignée déplacée,
       // pinceau) : on relit les cartes avant de peindre.
       if (gl) {
         const plate = masks.compositeSource || source;
         if (plate !== gpuPhotoSource) { gl.setPhoto(plate); gpuPhotoSource = plate; }
         gl.setMasks(masks);
-        gl.draw({ scene, masks, surfaces, lightDir, shading });
+        gl.draw({ scene, masks, surfaces, lightDir, shading,sourceSize:{width:photo.sourceWidth||width,height:photo.sourceHeight||height} });
         const ctx = target.getContext('2d');
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(gl.canvas, 0, 0);
@@ -385,7 +435,7 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
       // une fois, plutôt que de la calculer pour tout le monde.
       surfaces.forEach((entry) => { if (entry.maps.completer) entry.maps.completer(); });
       const ok = cpu.paint({
-        source: masks.compositeSource || source, target: buffer, scene, masks, shading, lightLayer,
+        source: masks.compositeSource || source, sourceSize:{width:photo.sourceWidth||width,height:photo.sourceHeight||height},target: buffer, scene, masks, shading, lightLayer,
         gloss: residual && residual.fullRes().gloss, shadow: residual && residual.fullRes().shadow,
         light: residual && residual.fullRes().light,
         mid: residual && residual.fullRes().mid, surfaces, step,
@@ -402,7 +452,7 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
      * Sert au banc de comparaison des deux moteurs.
      */
     paintWithCanvas(target, config, perSurface, step = 1) {
-      if (!this.ready) return false;
+      if (!this.ready || scene.placementResolved===false) return false;
       const { width, height } = photo;
       target.width = width;
       target.height = height;
@@ -413,6 +463,7 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
       surfaces.forEach((entry) => { if (entry.maps.completer) entry.maps.completer(); });
       const ok = cpu.paint({
         source: masks.compositeSource || source,
+        sourceSize:{width:photo.sourceWidth||width,height:photo.sourceHeight||height},
         target: buffer,
         scene,
         masks,

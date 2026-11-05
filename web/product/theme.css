@@ -1,0 +1,19 @@
+[hidden]{display:none!important}
+html{color-scheme:light}html[data-theme="dark"]{color-scheme:dark;--page:#181a1c;--surface:#24272a;--track:#2c3034;--track-2:#363b40;--ink:#f1eee8;--ink-2:#d1cdc6;--ink-3:#aaa59c;--ink-4:#99938a;--line:rgba(255,255,255,.1);--line-2:rgba(255,255,255,.2);--terre:#d4aa83;--terre-soft:rgba(212,170,131,.16);--graphite:#494640}
+#hTheme{min-width:44px;min-height:44px}#hTheme .sun{display:none}html[data-theme="dark"] #hTheme .moon{display:none}html[data-theme="dark"] #hTheme .sun{display:block}
+html[data-theme="dark"] :is(#zoombar,#nav,#tools,#card,#cardB,#status,#noscene,.toast){background:rgba(36,39,42,.97);color:var(--ink);border-color:var(--line-2)}
+html[data-theme="dark"] :is(#entry,.entry-layout,.room-start){background:var(--page)}
+html[data-theme="dark"] :is(.import-btn,.mood[aria-pressed="true"]){color:#201a15}
+html[data-theme="dark"] #placementControlPanel{background:rgba(36,39,42,.98);color:var(--ink)}
+html[data-theme="dark"] #placementControlPanel button{background:var(--track);color:var(--ink);border-color:var(--line-2)}
+html[data-theme="dark"] #placementControlPanel [data-apply]{background:#e7ded2;color:#211d18}
+html[data-theme="dark"] :is(#visualDebugPanel,#renderQualityPanel){background:var(--surface)!important;color:var(--ink)!important}
+@media(max-width:600px){#hTheme{padding:8px 10px}#hTheme .lbl{display:none}}
+html[data-theme="dark"]{--paper:#24272a;--card:#24272a;--muted:#bdb7ae}
+html[data-theme="dark"] :is(#doorImport,.session-rooms,.quick-row .rcard,.home-categories button,.catalog-sidebar,.catalog-discovery input,.catalog-discovery select,.pp-entry-actions button,.pp-mobile-capture,#photoActions,.pp-dialog,.phone-import-card){background:var(--surface);color:var(--ink);border-color:var(--line-2)}
+html[data-theme="dark"] :is(.pp-photo-help,.session-rooms h3 span,.empty-session,.transfer-note,.pp-fidelity,.pp-link-note){color:var(--ink-3)}
+html[data-theme="dark"] .doors{background:var(--track);border-color:var(--line-2)}
+html[data-theme="dark"] .door .gl{background:var(--track-2)}
+html[data-theme="dark"] #transferQr{background:#fff}
+html[data-theme="dark"] #stage{background:#141618}
+html[data-theme="dark"] #placementAdjust{background:var(--surface);color:var(--ink);border-color:var(--line-2)}

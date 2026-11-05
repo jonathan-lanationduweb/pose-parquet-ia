@@ -5,3 +5,5 @@
 .proposal-label{background:#fff0d6;color:#774500;font-weight:700;padding:10px;border:1px solid #dfb368;border-radius:7px}.proposal-label[hidden]{display:none}#evaluation{padding:9px;background:#eee9df;border-radius:7px;font-size:13px}#evaluationReport{color:#5d462c}#origin{font-weight:600}#workflow{font-weight:600}
 
 @media(min-width:701px){aside{display:flex;flex-direction:column;padding:0;overflow:hidden}.annotation-settings{padding:14px 16px;overflow:auto;min-height:0;flex:1}.review-actions{flex:none;padding:8px 14px;background:#fff;border-top:1px solid #ddd;box-shadow:0 -5px 15px #00000009}.review-actions .check{font-size:12px;margin:6px 0}.review-actions .row{margin:7px 0}}
+
+#samPanel{padding:10px;background:#f3f0fa;border:1px solid #c9b9df;border-radius:8px}#samPanel[hidden]{display:none}#samPanel .check{font-size:12px;margin:8px 0}#samStatus{font-size:12px;line-height:1.5}#photo{image-rendering:pixelated}#overlay{image-rendering:pixelated}#stage{position:relative}#zoomPreset,#overlayMode{max-width:190px}

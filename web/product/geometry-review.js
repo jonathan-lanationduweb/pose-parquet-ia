@@ -1,6 +1,7 @@
 /** DEV interface only; loaded lazily by the product page. */
 import {DEBUG_FLAGS,buildDiagnosticLayers,composeDiagnostic,rawMaskCanvas,patternAt} from './diagnostic-layers.js';
-const LABELS={debugGrid:'Grille 50 cm',debugMasks:'Masques',debugCamera:'Caméra',debugFloorPlane:'Plan du sol',debugScale:'Échelle',debugPattern:'IDs / joints'};
+import {drawSkirting,skirtingDiagnostic,skirtingLegend} from './skirting-diagnostic.js';
+const LABELS={debugGrid:'Grille 50 cm',debugMasks:'Masques',debugCamera:'Caméra',debugFloorPlane:'Plan du sol',debugScale:'Échelle',debugPattern:'IDs / joints',debugOcclusionSafety:'Protection objets'};
 export function installGeometryReview(getConcept){
  const c=getConcept();if(!c?.DEV)return;
  const stage=document.getElementById('stage'),group=document.createElement('div');
@@ -31,10 +32,21 @@ export function installGeometryReview(getConcept){
    try{const frame=await c.adapter.diagnosticForegroundFrame();if(frame&&scene===c.adapter.scene&&intent===c.state.intent){canvas.width=frame.width;canvas.height=frame.height;canvas.getContext('2d').drawImage(frame,0,0);group.style.display='';c.applyTransform();}}
    finally{foreground.disabled=false;}
   };
-  panel.append(unlit,neutral,foreground,restore);
+  const flat=unlit.cloneNode(true);flat.textContent='FLAT_PARQUET_DEBUG · pose seule';
+  flat.onclick=async()=>{const intent=c.state.intent,scene=c.adapter.scene;flat.disabled=true;
+   try{const frame=await c.adapter.diagnosticFlatFrame();if(frame&&scene===c.adapter.scene&&intent===c.state.intent){canvas.width=frame.width;canvas.height=frame.height;canvas.getContext('2d').drawImage(frame,0,0);group.style.display='';c.applyTransform();}}
+   finally{flat.disabled=false;}
+  };
+  panel.append(flat,unlit,neutral,foreground,restore);
   const red=unlit.cloneNode(true);red.textContent='Masque auto rouge · photo seule';
   red.onclick=()=>{const frame=c.adapter.diagnosticForegroundOverlayFrame();if(frame){canvas.width=frame.width;canvas.height=frame.height;canvas.getContext('2d').drawImage(frame,0,0);group.style.display='';c.applyTransform();}};
   panel.append(red);
+  const skirting=unlit.cloneNode(true);skirting.textContent='Plinthe · candidats (V3)';
+  skirting.onclick=()=>{const diag=skirtingDiagnostic(c.state.roomAnalysis?.analysis),snap=c.adapter.diagnosticSnapshot();
+   legend.textContent=skirtingLegend(diag);if(!diag||!snap)return;
+   const {width:w,height:h}=snap.size;canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);
+   drawSkirting(ctx,w,h,diag);group.style.display='';c.applyTransform();};
+  panel.append(skirting);
 
   for(const [mode,label]of [[1,'V4 · sol'],[2,'V4 · objets'],[3,'V4 · lumière'],[4,'V4 · parquet sans lumière'],[5,'V4 · parquet éclairé'],[6,'V4 · contact'],[0,'V4 · composite final']]){
     const button=unlit.cloneNode(true);button.textContent=label;

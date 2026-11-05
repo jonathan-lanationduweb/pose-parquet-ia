@@ -1,3 +1,4 @@
+import {manualPlacement} from '../scene/auto-calibration.js';
 import { foregroundOverlay } from './foreground-review.js';
 /**
  * Moteur de rendu LOCAL du visualiseur.
@@ -44,13 +45,13 @@ import { foregroundOverlay } from './foreground-review.js';
  * d'ailleurs — il ne fabrique aucune texture et ne fait pas la queue.
  */
 
-import { analyzeScene, loadSceneIndex } from '../scene/analyzer.js';
+import { analyzeScene, loadSceneIndex, invalidateSceneCache } from '../scene/analyzer.js';
 import { loadImage } from '../scene/image-loader.js';
 import { createSceneRenderer } from '../scene/renderer.js';
 import { reviewGeometry } from '../scene/geometry-review.js';
 import { normalizeScene, validerScene, createBlankScene } from '../scene/schema.js';
 import {
-  createMaterial, enCache, warmMaterial, quandCartesPretes, materialMapsAsync, fabricationAsynchrone,
+  createMaterial, materialMaps, enCache, warmMaterial, quandCartesPretes, materialMapsAsync, fabricationAsynchrone,
 } from '../scene/material.js';
 import { releve } from '../utils/perf.js';
 
@@ -86,7 +87,7 @@ async function loadExactMaterials(base) {
     const r = await fetch(`${base}data/materials/premibel/index.json`, { cache: 'no-cache' });
     if (!r.ok) return { materials: [], produits: [] };
     const index = await r.json();
-    const entrees = Object.entries(index.materials || {}).filter(([, e]) => e.materialFidelity === 'exact' && e.definition);
+    const entrees = Object.entries(index.materials || {}).filter(([, e]) => ['exact','photo-derived'].includes(e.materialFidelity) && e.definition);
     const resultats = await Promise.all(entrees.map(async ([produit, e]) => {
       try {
         const def = await (await fetch(`${base}${e.definition}`, { cache: 'no-cache' })).json();
@@ -104,7 +105,7 @@ async function loadExactMaterials(base) {
     return {
       materials: ok.map((x) => x.material),
       produits: ok.map((x) => ({ product: x.produit, material: x.material.id, pattern: x.entree.pattern,
-        widthMm: x.entree.widthMm, lengthMm: x.entree.lengthMm })),
+        widthMm: x.entree.widthMm, lengthMm: x.entree.lengthMm, fidelity:x.entree.materialFidelity })),
     };
   } catch {
     return { materials: [], produits: [] };
@@ -149,6 +150,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
   let coveragePreview = null;
   /** Photos décodées des pièces de démonstration, par fichier. */
   const photosPieces = new Map();
+  const demoEpochs = new Map();
   const abonnes = new Set();
   const canvas = document.createElement('canvas');
 
@@ -281,6 +283,17 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
 
   return {
     apiVersion: API_VERSION,
+    renderQualityDiagnostics(){const m=config.material;const maps=m&&materialMaps(m,config);return {...renderer.qualityInfo,material:m?{id:m.id,fidelity:m.provenance?.kind==='photo-derived'?'photo-derived':m.atlas?'exact':'representative',textureSize:maps?.albedo?.[0]?.size||null,atlas:m.atlas||null}:null};},
+    setSampling(options){renderer.setSampling(options);},
+    refineResolution(request){return enFile(async()=>renderer.ensureResolution(request));},
+    get placementKey(){return renderer.placementKey;},
+    beginPlacement(){renderer.beginPlacement();},
+    cancelPlacement(){renderer.cancelPlacement();},
+    get placementResolved(){return renderer.placementResolved;},
+    placementSnapshot(){return renderer.ready?{scene:structuredClone(renderer.scene),masks:renderer.masks,size:renderer.size,photo:renderer.photo,canvas}:null;},
+    confirmPlacement(options){return renderer.confirmPlacement(options);},
+    get placementQuality() { return renderer.scene?.placementQuality || null; },
+    adjustPlacement(options) { manualPlacement(renderer.scene,options);renderer.commitPlacement(); return true; },
     get geometryValidation() { return renderer.scene?.geometryValidation || null; },
     get projectionStats() { return renderer.projectionStats; },
     get geometryKey() { const s=renderer.scene; return s ? `${s.id}|${s.geometryVersion || 'legacy'}|${s.image.width}x${s.image.height}` : 'none'; },
@@ -293,6 +306,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
       if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1'||!renderer.ready)return null;
       return {scene:structuredClone(renderer.scene),masks:renderer.masks,size:renderer.size,photo:renderer.photo,canvas,config:diagnosticConfig(profile,angle)};
     },
+    diagnosticPlacementFrame(profile=null,angle=null){if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1')return Promise.resolve(null);return enFile(async()=>{const target=document.createElement('canvas'),conf={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true};await renderer.preparer(conf);return renderer.paint(target,conf)?target:null;});},
     diagnosticForegroundOverlayFrame() {
       if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1'||!renderer.ready)return null;
       return foregroundOverlay({scene:renderer.scene,size:renderer.size,photo:renderer.photo});
@@ -302,16 +316,24 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
       if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1'||!renderer.ready)return Promise.resolve(null);
       return enFile(async()=>{
         const target=document.createElement('canvas');
-        const diagnostic={...diagnosticConfig(profile,angle),diagnosticCompositeMode:mode};
+        const diagnostic={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true,diagnosticCompositeMode:mode};
         await renderer.preparer(diagnostic);
         return renderer.paint(target,diagnostic)?target:null;
       });
     },
 
+    diagnosticFlatFrame(profile=null,angle=null) {
+      if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1')return Promise.resolve(null);
+      return enFile(async()=>{
+        const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true,diagnosticFlat:true,diagnosticUnlit:true};
+        await renderer.preparer(diagnostic);
+        return renderer.paint(target,diagnostic)?target:null;
+      });
+    },
     diagnosticUnlitFrame(profile=null,angle=null) {
       if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1')return Promise.resolve(null);
       return enFile(async()=>{
-        const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticUnlit:true};
+        const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true,diagnosticUnlit:true};
         await renderer.preparer(diagnostic);
         return renderer.paint(target,diagnostic)?target:null;
       });
@@ -319,7 +341,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
     diagnosticForegroundFrame(profile=null,angle=null) {
       if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1')return Promise.resolve(null);
       return enFile(async()=>{
-        const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticForegroundOff:true};
+        const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true,diagnosticForegroundOff:true};
         await renderer.preparer(diagnostic);
         return renderer.paint(target,diagnostic)?target:null;
       });
@@ -327,7 +349,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
     diagnosticNeutralFrame(profile=null,angle=null) {
       if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1')return Promise.resolve(null);
       return enFile(async()=>{
-        const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticNeutral:true};
+        const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true,diagnosticNeutral:true};
         await renderer.preparer(diagnostic);
         return renderer.paint(target,diagnostic)?target:null;
       });
@@ -356,19 +378,23 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
       if (!entree || sceneId === id) return false;
       try {
         const scene = await analyzeScene({ sceneId: id, base }, 'precalibrated');
-        const fichier = entree.file || (scene.image && scene.image.file);
+        const fichier = (scene.image && scene.image.file) || entree.file;
         if (!fichier) return false;
-        let prete = photosPieces.get(fichier);
+        const revision=scene.skirtingReview?.sourcePhotoHash||scene.skirtingReview?.context?.photoHash||`legacy-${demoEpochs.get(id)||0}`;
+        const photoCacheKey=revision?`${fichier}:${revision}`:fichier;
+        let prete = photosPieces.get(photoCacheKey);
         if (!prete) {
-          prete = await loadImage(`${base}assets/images/${fichier}`);
+          prete = await loadImage(`${base}assets/images/${fichier}${revision?`?rev=${revision}`:''}`);
           if (photosPieces.size >= 6) photosPieces.delete(photosPieces.keys().next().value);
-          photosPieces.set(fichier, prete);
+          photosPieces.set(photoCacheKey, prete);
         }
-        return await renderer.precharger(scene, prete, `piece:${id}:${JSON.stringify(scene)}`);
+        return await renderer.precharger(scene, prete, `piece:${id}:${photoCacheKey}:${JSON.stringify(scene)}`,`demo:${id}:${photoCacheKey}`);
       } catch {
         return false;
       }
     },
+
+    invalidateRoom(id) { invalidateSceneCache(id,base); demoEpochs.set(id,(demoEpochs.get(id)||0)+1); if(sceneId===id)sceneId=null; },
 
     /** Ouvre une pièce : scène calibrée, photo, masques, cartes de lumière. */
     openRoom(id) {
@@ -378,7 +404,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
         const tScene = performance.now();
         const scene = await analyzeScene({ sceneId: id, base }, 'precalibrated');
         marquer('C.sceneData', tScene);
-        const fichier = (entree && entree.file) || (scene.image && scene.image.file);
+        const fichier = (scene.image && scene.image.file) || (entree && entree.file);
         if (!fichier) throw new Error(`Scène « ${id} » sans photo déclarée`);
         /* `loadImage` prend une URL et rend { canvas, width, height }, déjà
            redimensionné pour l'écran s'il le faut : exactement ce qu'attend
@@ -386,14 +412,16 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
         const tPhoto = performance.now();
         /* La photo décodée est gardée : c'est elle qui identifie la
            préparation mise en cache par le moteur (masques, lumière). */
-        let prete = photosPieces.get(fichier);
+        const revision=scene.skirtingReview?.sourcePhotoHash||scene.skirtingReview?.context?.photoHash||`legacy-${demoEpochs.get(id)||0}`;
+        const photoCacheKey=revision?`${fichier}:${revision}`:fichier;
+        let prete = photosPieces.get(photoCacheKey);
         if (!prete) {
-          prete = await loadImage(`${base}assets/images/${fichier}`);
+          prete = await loadImage(`${base}assets/images/${fichier}${revision?`?rev=${revision}`:''}`);
           if (photosPieces.size >= 6) photosPieces.delete(photosPieces.keys().next().value);
-          photosPieces.set(fichier, prete);
+          photosPieces.set(photoCacheKey, prete);
         }
         marquer('B.photo', tPhoto);
-        { const tS = performance.now(); ouvertures += 1; try { await renderer.setScene(scene, prete, { cleCache: `piece:${id}:${JSON.stringify(scene)}` }); } finally { ouvertures -= 1; } marquer('D.setScene', tS); }
+        { const tS = performance.now(); ouvertures += 1; try { await renderer.setScene(scene, prete, { cleCache: `piece:${id}:${photoCacheKey}:${JSON.stringify(scene)}`,photoKey:`demo:${id}:${photoCacheKey}` }); } finally { ouvertures -= 1; } marquer('D.setScene', tS); }
         sceneId = id;
         return true;
       });
@@ -427,7 +455,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
         const tPhoto = performance.now();
         const prete = await loadImage(imageUrl);
         marquer('B.photo', tPhoto);
-        { const tS = performance.now(); ouvertures += 1; try { await renderer.setScene(scene, prete); } finally { ouvertures -= 1; } marquer('D.setScene', tS); }
+        { const tS = performance.now(); ouvertures += 1; try { await renderer.setScene(scene, prete,{photoKey:`photo:${imageUrl}`}); } finally { ouvertures -= 1; } marquer('D.setScene', tS); }
         sceneId = id;
         return true;
       });
@@ -443,7 +471,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
       return enFile(async () => {
         const scene = createBlankScene({ width, height, label: 'Ma pièce (sol tracé à la main)' });
         const prete = await loadImage(imageUrl);
-        { const tS = performance.now(); ouvertures += 1; try { await renderer.setScene(scene, prete); } finally { ouvertures -= 1; } marquer('D.setScene', tS); }
+        { const tS = performance.now(); ouvertures += 1; try { await renderer.setScene(scene, prete,{photoKey:`photo:${imageUrl}`}); } finally { ouvertures -= 1; } marquer('D.setScene', tS); }
         sceneId = id;
         return true;
       });

@@ -117,6 +117,64 @@ def _segmentation_experimentale(
         from app.services.floor_segmentation import mask_to_png_bytes
 
         resultat = moteur.segment(rgb)
+
+        def bord_haute_resolution(masque: Any) -> tuple[Any, dict[str, Any]]:
+            """Bord du sol relu sur tuiles fines (passe qualité seulement)."""
+            # Un incident ici ne doit jamais faire perdre le sol déjà segmenté.
+            try:
+                reglages = get_settings()
+                if (not getattr(reglages, "highres_boundary", False)
+                        or not hasattr(moteur, "probabilite_sol")):
+                    return masque, {"status": "disabled"}
+                from app.services.floor_highres import raffiner_bord
+
+                r = raffiner_bord(rgb, masque, moteur.probabilite_sol,
+                                  echelle=getattr(reglages, "highres_boundary_scale", 2.0))
+            except Exception:
+                log.exception("bord haute resolution indisponible")
+                return masque, {"status": "error"}
+            return r.masque, {"status": "applied", "scale": r.echelle, "tiles": r.tuiles,
+                              "changedPixels": r.changes, "ms": r.ms}
+
+        def sans_plinthe(
+            masque: Any, horizon: float | None, geometry: Any = None
+        ) -> tuple[Any, dict[str, Any]]:
+            """Retire la plinthe du sol (V2, passe qualité) seulement si la preuve est forte.
+
+            Analyse PHOTO : ne dépend d'aucun produit. Hors `SKIRTING_CONFIDENT`,
+            le masque rendu est le masque reçu, inchangé.
+            """
+            # Comme le bord haute résolution : un incident ici garde le masque.
+            try:
+                if not getattr(get_settings(), "skirting_separation", False) :
+                    return masque, {"status": "disabled"}
+                from app.services.skirting_resolution import geometry_evidence, guarded_skirting
+
+                evidence = geometry_evidence(geometry)
+                evidence['semanticConfidence'] = resultat.metadata.get('floor_confidence')
+                sep = guarded_skirting(masque, rgb, horizon, resultat.labels,
+                    evidence=evidence, normalized=get_settings().skirting_resolution_normalized)
+                diag = sep.diagnostic(masque.shape[1], masque.shape[0])
+            except Exception:
+                log.exception("separation sol/plinthe indisponible")
+                return masque, {"status": "error", "state":"SKIRTING_ERROR_FAILSAFE",
+                                "fallbackReason":"ERROR_FAILSAFE", "segments":[],
+                                "fallbackMessage":"Erreur technique : masque initial conservé.",
+                                "failsafe":True}
+            return sep.masque, {"status": "applied" if sep.applique else sep.etat, **diag}
+
+        bord_hr: dict[str, Any] = {"status": "deferred" if progressive else "disabled"}
+        plinthe: dict[str, Any] = {"status": "deferred" if progressive else "disabled"}
+        if not progressive:
+            import dataclasses
+
+            from app.services.floor_segmentation import mask_boundary
+
+            masque_hr, bord_hr = bord_haute_resolution(resultat.mask)
+            if bord_hr.get("status") == "applied":
+                resultat = dataclasses.replace(
+                    resultat, mask=masque_hr, boundary=mask_boundary(masque_hr)
+                )
         png = mask_to_png_bytes(resultat.mask)
         hauteur, largeur = resultat.mask.shape[:2]
 
@@ -145,7 +203,39 @@ def _segmentation_experimentale(
         except Exception:
             log.exception("scene experimentale indisponible")
 
+        # Passe unique : la plinthe se retire une fois l'horizon connu, puis la
+        # scène est reconstruite avec la MÊME perspective.
+        if not progressive and (scene_exp is None or scene_exp.geometry is None):
+            _, plinthe = sans_plinthe(resultat.mask, None, None)
+        if not progressive and scene_exp is not None and scene_exp.geometry is not None:
+            masque_p, plinthe = sans_plinthe(
+                resultat.mask, scene_exp.geometry.horizon, scene_exp.geometry
+            )
+            if plinthe.get("status") == "applied":
+                try:
+                    import dataclasses
+
+                    from app.services.floor_scene import build_experimental_scene
+                    from app.services.floor_segmentation import mask_boundary
+
+                    resultat = dataclasses.replace(
+                        resultat, mask=masque_p, boundary=mask_boundary(masque_p)
+                    )
+                    png = mask_to_png_bytes(resultat.mask)
+                    scene_exp = build_experimental_scene(
+                        resultat.mask, largeur, hauteur, labels=resultat.labels,
+                        candidate=resultat.candidate,
+                        min_confidence=get_settings().experimental_floor_min_confidence,
+                        image_rgb=rgb, floor_confidence=resultat.metadata.get("floor_confidence"),
+                        exif_focal_35mm=focal_35mm, quality_pass=True,
+                        stable_perspective=scene_exp.geometry,
+                    )
+                except Exception:
+                    log.exception("scene sans plinthe indisponible")
+
         if scene_exp:
+            scene_exp.provenance["skirting"] = plinthe
+            scene_exp.provenance["highResBoundary"] = bord_hr
             scene_exp.provenance["modelWarmupMs"] = model_warmup.report()["timingsMs"]
             resultat.timings.update(scene_exp.provenance.get("timingsMs", {}))
         walls = None
@@ -182,15 +272,27 @@ def _segmentation_experimentale(
             # Capture arrays once; the worker never calls segment() again.
             def refine() -> dict[str, Any]:
                 assert scene_exp is not None
+                # La passe qualité relit le bord du sol sur tuiles fines.
+                masque_final, bord_final = bord_haute_resolution(resultat.mask)
+                masque_final, plinthe_final = sans_plinthe(
+                    masque_final,
+                    scene_exp.geometry.horizon if scene_exp.geometry is not None else None,
+                    scene_exp.geometry,
+                )
                 final = build_experimental_scene(
-                    resultat.mask, largeur, hauteur, labels=resultat.labels,
+                    masque_final, largeur, hauteur, labels=resultat.labels,
                     candidate=resultat.candidate, image_rgb=rgb,
                     floor_confidence=resultat.metadata.get("floor_confidence"),
                     exif_focal_35mm=focal_35mm, stable_perspective=scene_exp.geometry,
                 )
                 final.provenance["modelWarmupMs"] = model_warmup.report()["timingsMs"]
+                final.provenance["highResBoundary"] = bord_final
+                final.provenance["skirting"] = plinthe_final
                 refined = output.model_copy(deep=True)
                 assert refined.floor is not None
+                if "applied" in (bord_final.get("status"), plinthe_final.get("status")):
+                    refined.floor.mask_png_base64 = base64.b64encode(
+                        mask_to_png_bytes(masque_final)).decode("ascii")
                 refined.floor.scene_data = final.scene
                 refined.floor.scene_status = final.status
                 refined.floor.scene_confidence = final.confidence

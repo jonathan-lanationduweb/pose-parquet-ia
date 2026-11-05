@@ -1,0 +1,563 @@
+{
+  "scenes": [
+    {
+      "id": "bureau-vide",
+      "label": "Pièce vide profonde",
+      "photo": "/web/assets/images/room-bureau-vide.jpg",
+      "width": 1600,
+      "height": 1067,
+      "floorMask": "bureau-vide-floor.png",
+      "occluderMask": "bureau-vide-safe-occluder.png",
+      "lighting": "bureau-vide-light.png",
+      "points": [
+        [
+          779.76607120841,
+          817.769555372602
+        ],
+        [
+          988.9438950693394,
+          882.3128579377112
+        ],
+        [
+          833.8130575086418,
+          1027.4793437635776
+        ],
+        [
+          598.3528028930918,
+          911.1861976700595
+        ]
+      ],
+      "meters": [
+        0.6749999999999999,
+        0.6749999999999999
+      ],
+      "floorOffset": [
+        2.4027501306479335,
+        2.7574955257262093
+      ],
+      "H_floor_to_image": [
+        53.7869433801182,
+        -469.7977618189245,
+        779.7660522460938,
+        -132.87224509526442,
+        -167.7495199161101,
+        817.76953125,
+        -0.2589693607047748,
+        -0.3359846793174876,
+        1.0
+      ],
+      "H_image_to_floor": [
+        0.002445260711546015,
+        0.004748645595708719,
+        -5.790028974629806,
+        -0.0018030650854142763,
+        0.005843535817084843,
+        -3.3726966023838023,
+        2.7445358714100452e-05,
+        0.003193092221717735,
+        -1.6326144884091052
+      ],
+      "roundTripMeters": 7.771561172376096e-16,
+      "baseOrientation": 90,
+      "patternOffset": [
+        0,
+        0
+      ],
+      "provenance": {
+        "floor": "current coverage",
+        "occluder": "current Conservative + 1 source pixel dilation",
+        "light": "masked normalized Gaussian linear luminance; sigma=4.5% source max side",
+        "absoluteScale": "assumed from existing placement; not measured",
+        "baseline": "/review/visualizer-v2-benchmark/bureau-vide/current-{product}.png"
+      }
+    },
+    {
+      "id": "thin-legs",
+      "label": "Séjour · table et chaises",
+      "photo": "/review/foreground-mask-v5/thin-legs/01-original.png",
+      "width": 1125,
+      "height": 750,
+      "floorMask": "thin-legs-floor.png",
+      "occluderMask": "thin-legs-safe-occluder.png",
+      "lighting": "thin-legs-light.png",
+      "points": [
+        [
+          436.2465158799516,
+          628.9246121680209
+        ],
+        [
+          564.3494299765923,
+          574.9090449028666
+        ],
+        [
+          689.4275400812655,
+          631.0811292305939
+        ],
+        [
+          559.9593854094453,
+          705.6800128141432
+        ]
+      ],
+      "meters": [
+        0.6749999999999999,
+        0.6749999999999999
+      ],
+      "floorOffset": [
+        -2.3380652322719766,
+        4.319236644555778
+      ],
+      "H_floor_to_image": [
+        318.8469751481503,
+        50.81197285622061,
+        436.24652099609375,
+        51.456793988579925,
+        -53.22700204275296,
+        628.9246215820312,
+        0.2286967800541496,
+        -0.23656425383574817,
+        1.0
+      ],
+      "H_image_to_floor": [
+        0.0027176193307823027,
+        -0.004380208684273209,
+        1.5692691107613428,
+        0.0026272395267291156,
+        0.006230741503361142,
+        -5.064790845535863,
+        1.6792563203328143e-10,
+        0.0024757103366445624,
+        -0.557035259877877
+      ],
+      "roundTripMeters": 1.0666128168874328e-15,
+      "baseOrientation": 0,
+      "patternOffset": [
+        0,
+        0
+      ],
+      "provenance": {
+        "floor": "current coverage",
+        "occluder": "current Conservative + 1 source pixel dilation",
+        "light": "masked normalized Gaussian linear luminance; sigma=4.5% source max side",
+        "absoluteScale": "assumed from existing placement; not measured",
+        "baseline": "/review/visualizer-v2-benchmark/thin-legs/current-{product}.png"
+      }
+    },
+    {
+      "id": "chambre",
+      "label": "Chambre",
+      "photo": "/web/assets/images/room-chambre.jpg",
+      "width": 1600,
+      "height": 1067,
+      "floorMask": "chambre-floor.png",
+      "occluderMask": "chambre-safe-occluder.png",
+      "lighting": "chambre-light.png",
+      "points": [
+        [
+          777.3253016439519,
+          824.0203819707057
+        ],
+        [
+          639.3775168267291,
+          913.6029491297509
+        ],
+        [
+          837.3619822883593,
+          1015.3449827654225
+        ],
+        [
+          946.7861592418552,
+          880.4492824113835
+        ]
+      ],
+      "meters": [
+        0.8999999999999999,
+        0.8999999999999999
+      ],
+      "floorOffset": [
+        3.630189404711013,
+        1.7048483252897964
+      ],
+      "H_floor_to_image": [
+        -318.6018848860967,
+        19.56106037344166,
+        777.3253173828125,
+        -136.69795957910566,
+        -94.20793721257537,
+        824.0203857421874,
+        -0.258574207349345,
+        -0.17821209425109372,
+        1.0
+      ],
+      "H_image_to_floor": [
+        -0.0028821877550416607,
+        0.008655457376479969,
+        -4.89187581469747,
+        0.0041814109507277925,
+        0.00643893601164326,
+        -8.556131130465987,
+        -8.141173822865823e-08,
+        0.0033855743017530793,
+        -1.7897189586841522
+      ],
+      "roundTripMeters": 3.6620534388177915e-15,
+      "baseOrientation": 0,
+      "patternOffset": [
+        0,
+        0
+      ],
+      "provenance": {
+        "floor": "current coverage",
+        "occluder": "current Conservative + 1 source pixel dilation",
+        "light": "masked normalized Gaussian linear luminance; sigma=4.5% source max side",
+        "absoluteScale": "assumed from existing placement; not measured",
+        "baseline": "/review/visualizer-v2-benchmark/chambre/current-{product}.png"
+      }
+    },
+    {
+      "id": "petite-piece",
+      "label": "Petite pièce",
+      "photo": "/web/assets/images/room-petite-piece.jpg",
+      "width": 1600,
+      "height": 1067,
+      "floorMask": "petite-piece-floor.png",
+      "occluderMask": "petite-piece-safe-occluder.png",
+      "lighting": "petite-piece-light.png",
+      "points": [
+        [
+          743.8874252686959,
+          819.5738728340078
+        ],
+        [
+          1022.1771160770509,
+          870.7222337376177
+        ],
+        [
+          888.228390991575,
+          1016.8885839307451
+        ],
+        [
+          547.169582858819,
+          925.3639165590475
+        ]
+      ],
+      "meters": [
+        1.2,
+        1.2
+      ],
+      "floorOffset": [
+        0.5913960138703903,
+        -0.718025375133486
+      ],
+      "H_floor_to_image": [
+        121.8393509917641,
+        -270.99036731627956,
+        743.887451171875,
+        -51.13629310123413,
+        -92.89765844895723,
+        819.5738525390625,
+        -0.10768065329952482,
+        -0.19565926709968626,
+        1.0
+      ],
+      "H_image_to_floor": [
+        0.003690592287193712,
+        0.006862702333299945,
+        -8.36987667996656,
+        -0.002030547703303372,
+        0.011047866914215512,
+        -7.544043893729202,
+        1.0991310791753289e-07,
+        0.0029005978141001913,
+        -1.3773358881501763
+      ],
+      "roundTripMeters": 1.3322676295501878e-15,
+      "baseOrientation": 90,
+      "patternOffset": [
+        0,
+        0
+      ],
+      "provenance": {
+        "floor": "current coverage",
+        "occluder": "current Conservative + 1 source pixel dilation",
+        "light": "masked normalized Gaussian linear luminance; sigma=4.5% source max side",
+        "absoluteScale": "assumed from existing placement; not measured",
+        "baseline": "/review/visualizer-v2-benchmark/petite-piece/current-{product}.png"
+      }
+    },
+    {
+      "id": "premibel-entree",
+      "label": "Entrée · tapis, plante et mobilier",
+      "photo": "/web/assets/images/room-premibel-entree.jpg",
+      "width": 800,
+      "height": 916,
+      "floorMask": "premibel-entree-floor.png",
+      "occluderMask": "premibel-entree-safe-occluder.png",
+      "lighting": "premibel-entree-light.png",
+      "points": [
+        [
+          368.57199377096765,
+          697.4963472947037
+        ],
+        [
+          482.4357878647307,
+          737.575463515698
+        ],
+        [
+          441.6381387705993,
+          864.7562530634766
+        ],
+        [
+          307.52033371478774,
+          805.1868737393091
+        ]
+      ],
+      "meters": [
+        0.37968749999999996,
+        0.37968749999999996
+      ],
+      "floorOffset": [
+        1.0987666467220212,
+        1.5012917633770235
+      ],
+      "H_floor_to_image": [
+        208.11922136599932,
+        -300.90167771395323,
+        368.5719909667968,
+        -34.743544949178684,
+        -83.21605979305862,
+        697.4963378906249,
+        -0.19022010269132233,
+        -0.45560292913692507,
+        1.0
+      ],
+      "H_image_to_floor": [
+        0.0029962574850811163,
+        0.0016986310221428188,
+        -2.2891255040975396,
+        -0.0012509791566766956,
+        0.003554002834593527,
+        -2.0178280835475917,
+        -1.3615693696156823e-09,
+        0.0019423278690684188,
+        -0.3547660738217898
+      ],
+      "roundTripMeters": 4.440892098500626e-16,
+      "baseOrientation": 0,
+      "patternOffset": [
+        0,
+        0
+      ],
+      "provenance": {
+        "floor": "current coverage",
+        "occluder": "current Conservative + 1 source pixel dilation",
+        "light": "masked normalized Gaussian linear luminance; sigma=4.5% source max side",
+        "absoluteScale": "assumed from existing placement; not measured",
+        "baseline": "/review/visualizer-v2-benchmark/premibel-entree/current-{product}.png"
+      }
+    }
+  ],
+  "products": [
+    {
+      "id": "CHENF36014",
+      "type": 1,
+      "w": 0.03125,
+      "l": 0.3958333333333333,
+      "angle": 0.7853981633974483,
+      "sourceW": 0.03125,
+      "sourceL": 0.3333333333333333,
+      "period": null,
+      "texture": "CHENF36014.png",
+      "name": "Chêne Colza",
+      "pattern": "lames",
+      "widthM": 0.15,
+      "lengthM": 1.9,
+      "variants": {
+        "1": {
+          "type": 1,
+          "w": 0.03125,
+          "l": 0.3958333333333333,
+          "angle": 0.7853981633974483,
+          "sourceW": 0.03125,
+          "sourceL": 0.3333333333333333,
+          "period": null,
+          "widthM": 0.15,
+          "lengthM": 1.9,
+          "texture": "CHENF36014-1.png"
+        },
+        "2": {
+          "type": 2,
+          "w": 0.01875,
+          "l": 0.10833333333333334,
+          "angle": 0.7853981633974483,
+          "sourceW": 0.018867924528301886,
+          "sourceL": 0.1111111111111111,
+          "period": {
+            "colonne": 0.14285714285714285,
+            "pas": 0.02702702702702703,
+            "rangs": 37
+          },
+          "widthM": 0.09,
+          "lengthM": 0.52,
+          "texture": "CHENF36014-2.png"
+        },
+        "3": {
+          "type": 3,
+          "w": 0.01875,
+          "l": 0.125,
+          "angle": 0.7853981633974483,
+          "sourceW": 0.020203050891044214,
+          "sourceL": 0.1414213562373095,
+          "period": {
+            "type": "baton",
+            "w": 0.020203050891044214,
+            "l": 0.1414213562373095,
+            "na": 5,
+            "nb": 35
+          },
+          "widthM": 0.09,
+          "lengthM": 0.6,
+          "texture": "CHENF36014-3.png"
+        }
+      },
+      "fidelity": "same 1280px baked albedo as CURRENT; no extra sharpening"
+    },
+    {
+      "id": "BTRPF39009",
+      "type": 3,
+      "w": 0.01875,
+      "l": 0.125,
+      "angle": 0.7853981633974483,
+      "sourceW": 0.020203050891044214,
+      "sourceL": 0.1414213562373095,
+      "period": {
+        "type": "baton",
+        "w": 0.020203050891044214,
+        "l": 0.1414213562373095,
+        "na": 5,
+        "nb": 35
+      },
+      "texture": "BTRPF39009.png",
+      "name": "Notting Hill",
+      "pattern": "baton-rompu",
+      "widthM": 0.09,
+      "lengthM": 0.6,
+      "variants": {
+        "1": {
+          "type": 1,
+          "w": 0.03125,
+          "l": 0.3958333333333333,
+          "angle": 0.7853981633974483,
+          "sourceW": 0.03125,
+          "sourceL": 0.3333333333333333,
+          "period": null,
+          "widthM": 0.15,
+          "lengthM": 1.9,
+          "texture": "BTRPF39009-1.png"
+        },
+        "2": {
+          "type": 2,
+          "w": 0.01875,
+          "l": 0.10833333333333334,
+          "angle": 0.7853981633974483,
+          "sourceW": 0.018867924528301886,
+          "sourceL": 0.1111111111111111,
+          "period": {
+            "colonne": 0.14285714285714285,
+            "pas": 0.02702702702702703,
+            "rangs": 37
+          },
+          "widthM": 0.09,
+          "lengthM": 0.52,
+          "texture": "BTRPF39009-2.png"
+        },
+        "3": {
+          "type": 3,
+          "w": 0.01875,
+          "l": 0.125,
+          "angle": 0.7853981633974483,
+          "sourceW": 0.020203050891044214,
+          "sourceL": 0.1414213562373095,
+          "period": {
+            "type": "baton",
+            "w": 0.020203050891044214,
+            "l": 0.1414213562373095,
+            "na": 5,
+            "nb": 35
+          },
+          "widthM": 0.09,
+          "lengthM": 0.6,
+          "texture": "BTRPF39009-3.png"
+        }
+      },
+      "fidelity": "same 1280px baked albedo as CURRENT; no extra sharpening"
+    },
+    {
+      "id": "POINF36005",
+      "type": 2,
+      "w": 0.01916666666666667,
+      "l": 0.10833333333333334,
+      "angle": 0.7853981633974483,
+      "sourceW": 0.019230769230769232,
+      "sourceL": 0.1111111111111111,
+      "period": {
+        "colonne": 0.14285714285714285,
+        "pas": 0.02702702702702703,
+        "rangs": 37
+      },
+      "texture": "POINF36005.png",
+      "name": "Zeus Naturel",
+      "pattern": "point-de-hongrie",
+      "widthM": 0.092,
+      "lengthM": 0.52,
+      "variants": {
+        "1": {
+          "type": 1,
+          "w": 0.03125,
+          "l": 0.3958333333333333,
+          "angle": 0.7853981633974483,
+          "sourceW": 0.03125,
+          "sourceL": 0.3333333333333333,
+          "period": null,
+          "widthM": 0.15,
+          "lengthM": 1.9,
+          "texture": "POINF36005-1.png"
+        },
+        "2": {
+          "type": 2,
+          "w": 0.01875,
+          "l": 0.10833333333333334,
+          "angle": 0.7853981633974483,
+          "sourceW": 0.018867924528301886,
+          "sourceL": 0.1111111111111111,
+          "period": {
+            "colonne": 0.14285714285714285,
+            "pas": 0.02702702702702703,
+            "rangs": 37
+          },
+          "widthM": 0.09,
+          "lengthM": 0.52,
+          "texture": "POINF36005-2.png"
+        },
+        "3": {
+          "type": 3,
+          "w": 0.01875,
+          "l": 0.125,
+          "angle": 0.7853981633974483,
+          "sourceW": 0.020203050891044214,
+          "sourceL": 0.1414213562373095,
+          "period": {
+            "type": "baton",
+            "w": 0.020203050891044214,
+            "l": 0.1414213562373095,
+            "na": 5,
+            "nb": 35
+          },
+          "widthM": 0.09,
+          "lengthM": 0.6,
+          "texture": "POINF36005-3.png"
+        }
+      },
+      "fidelity": "same 1280px baked albedo as CURRENT; no extra sharpening"
+    }
+  ]
+}

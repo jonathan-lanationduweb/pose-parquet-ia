@@ -46,7 +46,7 @@ function finishProfile(label = '', declared) {
     ? 'brut'
     : text.includes('satin')
       ? 'satine'
-      : text.includes('vernis')
+      : text.includes('verni')
         ? text.includes('mat')
           ? 'mat'
           : 'vernis'
@@ -112,7 +112,7 @@ export const textureResolution = (config = {}) => {
     const search = new URLSearchParams(window.location.search);
     if (search.get('dev') === '1') requested = Number(search.get('textureSize'));
   }
-  return [512,768,1024,1280].includes(Number(requested)) ? Number(requested) : 1024;
+  return [512,768,1024,1280].includes(Number(requested)) ? Number(requested) : 1280;
 };
 const key = (material, config) =>
   `${material.id}|${config.pattern}|${config.width || 'auto'}|${config.plankLength || 'auto'}|${textureResolution(config)}|${material.atlas?.version || ''}`;

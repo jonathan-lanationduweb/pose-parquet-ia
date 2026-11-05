@@ -115,7 +115,7 @@ export function createCanvasRenderer() {
      * @param {Map} o.surfaces            surfaceId → { material, maps, config }
      * @param {number} [o.step]           1 = pleine résolution, 2 = allégé
      */
-    paint({ source, target, scene, masks, shading, lightLayer=null, gloss, shadow, light: lumiere, mid, surfaces, step = 1 }) {
+    paint({ source, target, scene, masks, shading,sourceSize=null, lightLayer=null, gloss, shadow, light: lumiere, mid, surfaces, step = 1 }) {
       const width = source.width;
       const height = source.height;
       const src = source.data;
@@ -126,7 +126,7 @@ export function createCanvasRenderer() {
       const occlusion = masks.occlusion;
       const light = scene.light;
       const coverage=masks.coverage;
-      const contactMaps=buildContactMaps(masks,width,height);
+      const contactMaps=buildContactMaps(masks,width,height,sourceSize);
       const dir = lightDirection(shading);
       const px = Math.max(1, Math.round(step));
 
@@ -345,11 +345,13 @@ export function createCanvasRenderer() {
             // Relance du micro-contraste, avant tout calcul de lumiere et
             // dans les trois canaux a la fois : cf. `uMicro` dans
             // renderer-gl.js. `acc` est en 0..255, `albedoMean` aussi.
+            let flatSeam=1;
             if (physical) {
               const cell=patternCellMeters((fu*cos-fv*sin)/scaleMotif,(fu*sin+fv*cos)/scaleMotif,physical,physicalCell);
               const footprint=Math.max(1e-7,Math.hypot(dudx,dvdx),Math.hypot(dudy,dvdy))/scaleMotif;
               const gap=surface.material.surfaceFamily==='exterior_deck' ? Number(surface.material.spacingM)||0 : 0;
               const seam=cell?metricJointShade(cell.jointDistance,footprint,Math.max(jointWidth,gap),physical):1;
+              flatSeam=cell?1-.65*Math.max(0,Math.min(1,(footprint*.75-cell.jointDistance)/Math.max(footprint*.5,1e-7))):1;
               varExpo=(1+(varExpo-1)*(config.variationStrength??1))*seam;
               varChaleur*=config.variationStrength??1;
             }
@@ -419,6 +421,8 @@ export function createCanvasRenderer() {
 
             if(DIAGNOSTIC_RENDER && config.diagnosticUnlit===true){r=acc[0];gg=acc[1];bb=acc[2];}
 
+            if(DIAGNOSTIC_RENDER && config.diagnosticFlat===true){r=.74*255*flatSeam;gg=.71*255*flatSeam;bb=.65*255*flatSeam;}
+
             // Écriture : un bloc px × px en rendu allégé, chaque pixel gardant
             // sa propre couverture pour que les bords restent nets.
             for (let oy = 0; oy < px && y + oy < box.y1; oy += 1) {
@@ -427,7 +431,7 @@ export function createCanvasRenderer() {
                 const j = row + x + ox;
                 if (labels[j] !== label) continue;
                 const sharp=ignoreForeground?0:(occlusion?.[j]||0)/255;
-                let localCover=contactMaps.soft[j]*(1-sharp);
+                let localCover=(coverage[j]?contactMaps.soft[j]:0)*(1-sharp);
                 if (localCover <= 0.004) continue;
                 const q = j * 4;
                 const mode=DIAGNOSTIC_RENDER?(config.diagnosticCompositeMode||(config.diagnosticUnlit?4:0)):0;

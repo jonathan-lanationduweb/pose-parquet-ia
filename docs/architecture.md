@@ -442,3 +442,9 @@ Comparaison uniquement en DEV : `?dev=1&renderer=legacy` / `?dev=1&renderer=v3`.
 Limites de livraison : il n'existe pas encore de nouveau guidage public de calibration manuelle à quatre coins. La mesure absolue du salon propriétaire n'est pas connue, sa référence Roomvo appariée n'est pas disponible, et la reconstruction d'un plan cohérent ne suffit pas à garantir un meilleur résultat visuel sur cette photo. Le prototype demeure donc `FLOOR_PROJECTION_V3_NEEDS_WORK`, même si ses invariants numériques passent. La correction du format et le mode sol uniquement sont actifs sans dépendre de cette validation.
 
 Revue privée reproductible : `tools/floor-projection.check.mjs`, `tools/view-alignment.check.mjs`, `tools/pattern-world-space.check.mjs`, `tools/world-pattern-metric.check.mjs`, `tools/pattern-gpu-parity.check.mjs`, `tools/camera-floor-plane.check.mjs`, `tools/view-transform.check.mjs`. Le rapport et les photos dans `review/floor-projection-v3/` restent hors Git.
+
+## Dépendances de segmentation déclarées (audit 2026-10-29)
+
+Les extras `semantic` et `openvino` déclarent Torch et `transformers[vision]`, déjà employés par `app/services/floor_semantic.py`, y compris pour le processor et les tenseurs de l’adaptateur OpenVINO. La base API ne les installe pas. Choisir explicitement les roues Torch CPU pour un déploiement CPU ; les extras seuls ne garantissent pas ce choix. Aucun nouveau poids ni framework n’a été installé dans l’environnement principal pendant cet audit.
+
+Les candidats PyMatting/Numba/scikit-image restent dans un environnement de benchmark séparé et épinglé ; ils ne font pas partie du runtime. Mesures, limites, licences et procédure : [audit des dépendances](dependency-audit.md).

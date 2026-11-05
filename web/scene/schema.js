@@ -100,6 +100,9 @@ function normalizeOccluder(raw, index) {
     id: raw.id || `occ-${index + 1}`,
     label: raw.label || 'Objet',
     kind: raw.kind || 'furniture',
+    // Explicit editorial/source trace, never inferred from a model confidence.
+    contourPolicy: raw.contourPolicy === 'source-traced' ? 'source-traced' : 'automatic',
+    confidence: Number.isFinite(raw.confidence)?Math.max(0,Math.min(1,raw.confidence)):null,
     polygon: clone(raw.polygon),
     holes: (Array.isArray(raw.holes) ? raw.holes : []).filter(h => Array.isArray(h) && h.length >= 3).map(clone),
     contact: Array.isArray(raw.contact) ? clone(raw.contact) : null,
@@ -154,10 +157,13 @@ export function normalizeScene(raw) {
     },
 
     camera: {
+      principalPointSource: raw.camera?.principalPointSource || null,
+      scaleReference: raw.camera?.scaleReference ? {...raw.camera.scaleReference} : null,
       focalPx: num(raw.camera && raw.camera.focalPx, null),
+      principalPoint: raw.camera?.principalPoint ? {...raw.camera.principalPoint} : null,
       horizon: num(raw.camera && raw.camera.horizon, null),
       vanishingPoints: Array.isArray(raw.camera && raw.camera.vanishingPoints)
-        ? clone(raw.camera.vanishingPoints)
+        ? raw.camera.vanishingPoints.map(p=>({...p}))
         : [],
       fovDeg: num(raw.camera && raw.camera.fovDeg, null),
       tiltDeg: num(raw.camera && raw.camera.tiltDeg, null),

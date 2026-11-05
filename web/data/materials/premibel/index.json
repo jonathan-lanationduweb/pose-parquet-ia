@@ -72,6 +72,17 @@
       "planks": 8,
       "sourcePxPerMm": 0.389,
       "review": "revue du 13/10/2026 : chêne clair naturel, proche de la vignette ; décision humaine Notting Hill toujours ouverte"
+    },
+    "BTRPF39005": {
+      "materialFidelity": "photo-derived",
+      "material": "premibel-BTRPF39005",
+      "definition": "data/materials/premibel/BTRPF39005.json",
+      "pattern": "baton-rompu",
+      "widthMm": 125,
+      "lengthMm": 600,
+      "limits": [
+        "photo trop peu fine : 0.27 px/mm < 0.3"
+      ]
     }
   },
   "schema": "pose-parquet/premibel-materials@1",

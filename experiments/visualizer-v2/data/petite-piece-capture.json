@@ -1,0 +1,405 @@
+{
+  "id": "petite-piece",
+  "label": "Petite pièce",
+  "photo": "/web/assets/images/room-petite-piece.jpg",
+  "size": {
+    "width": 1600,
+    "height": 1067
+  },
+  "image": {
+    "file": "room-petite-piece.jpg",
+    "width": 1600,
+    "height": 1067,
+    "alt": "Petit bureau d'angle, secrétaire en bois clair devant une fenêtre à rideaux",
+    "credit": "Image Hunter / Pexels"
+  },
+  "H": [
+    544.7184512767643,
+    -1211.5406567232308,
+    2133.7033306431495,
+    -228.61954675145736,
+    -415.3254737889299,
+    3501.1332709842363,
+    -0.48141744249455215,
+    -0.8747510379195632,
+    4.127405080940787
+  ],
+  "origin": {
+    "u": 0,
+    "v": 0
+  },
+  "rotation": 0,
+  "plane": {
+    "quad": [
+      {
+        "x": 0.3231,
+        "y": 0.795
+      },
+      {
+        "x": 0.92,
+        "y": 0.9908
+      },
+      {
+        "x": 0.9974,
+        "y": 1.75
+      },
+      {
+        "x": 0.0021,
+        "y": 0.995
+      }
+    ],
+    "meters": {
+      "width": 3.25,
+      "depth": 1.81
+    },
+    "origin": {
+      "u": 0,
+      "v": 0
+    },
+    "rotationDeg": 90,
+    "projection": {
+      "version": "floor-projection-metric@1",
+      "imageWidth": 1600,
+      "imageHeight": 1067,
+      "status": "APPROXIMATE",
+      "source": "manual-pinhole",
+      "assumedScale": true,
+      "shear": 0,
+      "legacyAxisScale": [
+        1.0015307906506759,
+        1.0029521504877321
+      ],
+      "cameraModel": {
+        "projection": "pinhole",
+        "focalLength": 1061.3685255945786,
+        "principalPoint": {
+          "x": 800,
+          "y": 533.5
+        },
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1
+        ],
+        "heightM": 1.45,
+        "horizon": 0.4450000000000001,
+        "vanishingPoints": [
+          [
+            544.7184512767643,
+            -228.61954675145736,
+            -0.48141744249455215
+          ],
+          [
+            -1211.5406567232308,
+            -415.3254737889299,
+            -0.8747510379195632
+          ]
+        ]
+      },
+      "floorPlane": {
+        "originWorld": [
+          -1.1006739939410235,
+          1.2240448336024812,
+          4.127405080940787
+        ],
+        "axisU": [
+          0.8760881662205903,
+          0.02658516635734908,
+          -0.48141744249455215
+        ],
+        "axisV": [
+          -0.4821509344277038,
+          0.0483848952581182,
+          -0.8747510379195632
+        ],
+        "normal": [
+          0.000037930666174683374,
+          0.9984749024590517,
+          0.05520749696057191
+        ],
+        "widthMeters": 3.25,
+        "depthMeters": 1.81
+      },
+      "metric": [
+        544.7184512767643,
+        -1211.5406567232308,
+        2133.7033306431495,
+        -228.61954675145736,
+        -415.3254737889299,
+        3501.1332709842363,
+        -0.48141744249455215,
+        -0.8747510379195632,
+        4.127405080940787
+      ],
+      "inverse": [
+        0.0008255045226316751,
+        0.0019186991160167958,
+        -2.054318123667658,
+        -0.0004541984319016891,
+        0.002005275144701399,
+        -1.4662022992642347,
+        2.464655724157279e-8,
+        0.000648788205416669,
+        -0.308074089000709
+      ],
+      "H": [
+        1770.334966649484,
+        -2192.8885886690477,
+        2133.7033306431495,
+        -743.0135269422365,
+        -751.7391075579632,
+        3501.1332709842363,
+        -1.5646066881072944,
+        -1.5832993786344094,
+        4.127405080940787
+      ],
+      "M": [
+        0.0002540013915789769,
+        0.0005903689587743987,
+        -0.6320978842054333,
+        -0.00025093836016667906,
+        0.0011078868202770158,
+        -0.8100565189305164,
+        2.4646557241576073e-8,
+        0.0006487882054166691,
+        -0.308074089000709
+      ],
+      "samples": [
+        {
+          "y": 593.2520000000001,
+          "u": 6.464115785799905,
+          "v": 3.632813868892687
+        },
+        {
+          "y": 800.5167500000001,
+          "u": 18.09922033025223,
+          "v": 11.327579082474877
+        },
+        {
+          "y": 1007.7815000000002,
+          "u": 30.475120214784166,
+          "v": 22.14690870094948
+        }
+      ],
+      "placementQuality": {
+        "value": 91.99999999999997,
+        "calibratedProbability": false,
+        "meanDirectionErrorDeg": 3.0236805596948376e-15,
+        "maxDirectionErrorDeg": 9.807776451553607e-15,
+        "horizonErrorPx": 1.184607967275042e-13,
+        "floorRayCoverage": 1,
+        "reprojectionRoundTripPx": 1.1368683772161603e-13,
+        "scalePlausible": true,
+        "absoluteScaleMeasured": false,
+        "uncertaintyPenalty": 8,
+        "focalPriorPenalty": 0,
+        "yawDeg": -28.789145937708295,
+        "pitchDeg": 3.1647655972202164,
+        "rollDeg": -0.002176586591742277,
+        "version": "auto-calibration@2",
+        "state": "PLACEMENT_APPROXIMATE",
+        "status": "approximate",
+        "analysisComplete": true,
+        "source": "manual visual handles",
+        "scaleState": "ASSUMED_REFERENCE",
+        "scaleReference": {
+          "state": "ASSUMED_REFERENCE",
+          "provenance": "camera height prior"
+        },
+        "reason": "user visual adjustment; independent accuracy not measured"
+      }
+    }
+  },
+  "profile": {
+    "materialFamily": "premibel-CHENF36014",
+    "pattern": "lames",
+    "widthM": 0.15,
+    "lengthM": 1.9,
+    "orientationDeg": 0
+  },
+  "pattern": {
+    "type": 1,
+    "w": 0.03125,
+    "l": 0.3958333333333333,
+    "angle": 0.7853981633974483,
+    "sourceW": 0.03125,
+    "sourceL": 0.3333333333333333,
+    "period": null
+  },
+  "quality": {
+    "source": {
+      "width": 1600,
+      "height": 1067
+    },
+    "render": {
+      "width": 1600,
+      "height": 1067
+    },
+    "rasterLimit": {
+      "width": 1600,
+      "height": 1067,
+      "sourceWidth": 1600,
+      "sourceHeight": 1067,
+      "ratio": 1,
+      "sourceLimited": true
+    },
+    "photoResamplingPasses": 0,
+    "colorSpace": "srgb",
+    "photoFormat": "RGBA8",
+    "occlusionSafety": {
+      "confirmedOccluderArea": 4046.1825297962305,
+      "uncertainProtectedArea": 0,
+      "contactProtectedArea": 0,
+      "totalFloorArea": 214723.29411764714,
+      "preservedOriginalArea": 4046.1825297962305,
+      "preservedOriginalRatio": 0.018843705553340303,
+      "additionalPreservedArea": 0,
+      "additionalPreservedRatio": 0,
+      "sourceEquivalentAdditionalArea": 0,
+      "boundaryCount": 3174,
+      "thinCount": 851,
+      "complexCount": 1162,
+      "maxSupportRadiusSourcePx": 2,
+      "budgetRatio": 0.03,
+      "budgetExceeded": false,
+      "occlusionSafety": "SAFE",
+      "ms": 182.29999999701977,
+      "meaning": "Heuristic coverage diagnostics, not calibrated confidence; SAFE does not prove all objects were detected.",
+      "sourceTracedCount": 10,
+      "sourceTracedArea": 4046.1825297962305,
+      "sourceTracedPolicy": "Explicit source-pixel contour; no automatic expansion or colour-based alpha refinement. Not human alpha GT.",
+      "rugCount": 0,
+      "closedRugHoles": 0,
+      "rugConfidenceUnknown": 0,
+      "policy": "Preserve complete existing rug outlines; no calibrated semantic confidence",
+      "preparationMs": 652.4000000059605,
+      "builds": 1,
+      "manualOverrides": false,
+      "areaStatistics": "automatic photo masks before explicit Add overrides"
+    },
+    "mask": {
+      "width": 1600,
+      "height": 1067,
+      "format": "UNORM8"
+    },
+    "shading": {
+      "width": 460,
+      "height": 307,
+      "format": "RGBA16F on GPU"
+    },
+    "lightLayer": null,
+    "gpu": {
+      "backend": "WebGL2",
+      "maxTextureSize": 16384,
+      "framebuffer": {
+        "width": 1600,
+        "height": 1067,
+        "format": "RGBA8"
+      },
+      "mipmaps": true,
+      "anisotropy": 16,
+      "maxAnisotropy": 16,
+      "textureSide": 1280,
+      "mipLevels": 11,
+      "photoFilter": "NEAREST 1:1 source raster",
+      "materialFilter": "LINEAR_MIPMAP_LINEAR"
+    },
+    "material": {
+      "id": "premibel-CHENF36014",
+      "fidelity": "exact",
+      "textureSize": 1280,
+      "atlas": {
+        "url": "http://127.0.0.1:8896/web/assets/products/premibel/materials/CHENF36014.atlas.webp?v=41df49afd54f233d",
+        "ppm": 0.6,
+        "version": "41df49afd54f233d",
+        "rows": [
+          {
+            "x": 0,
+            "y": 0,
+            "w": 818,
+            "h": 90
+          },
+          {
+            "x": 0,
+            "y": 90,
+            "w": 359,
+            "h": 90
+          },
+          {
+            "x": 0,
+            "y": 180,
+            "w": 132,
+            "h": 90
+          },
+          {
+            "x": 0,
+            "y": 270,
+            "w": 196,
+            "h": 90
+          },
+          {
+            "x": 0,
+            "y": 360,
+            "w": 416,
+            "h": 90
+          },
+          {
+            "x": 0,
+            "y": 450,
+            "w": 118,
+            "h": 90
+          },
+          {
+            "x": 0,
+            "y": 540,
+            "w": 223,
+            "h": 90
+          }
+        ]
+      }
+    }
+  },
+  "light": null,
+  "occlusion": {
+    "confirmedOccluderArea": 4046.1825297962305,
+    "uncertainProtectedArea": 0,
+    "contactProtectedArea": 0,
+    "totalFloorArea": 214723.29411764714,
+    "preservedOriginalArea": 4046.1825297962305,
+    "preservedOriginalRatio": 0.018843705553340303,
+    "additionalPreservedArea": 0,
+    "additionalPreservedRatio": 0,
+    "sourceEquivalentAdditionalArea": 0,
+    "boundaryCount": 3174,
+    "thinCount": 851,
+    "complexCount": 1162,
+    "maxSupportRadiusSourcePx": 2,
+    "budgetRatio": 0.03,
+    "budgetExceeded": false,
+    "occlusionSafety": "SAFE",
+    "ms": 182.29999999701977,
+    "meaning": "Heuristic coverage diagnostics, not calibrated confidence; SAFE does not prove all objects were detected.",
+    "sourceTracedCount": 10,
+    "sourceTracedArea": 4046.1825297962305,
+    "sourceTracedPolicy": "Explicit source-pixel contour; no automatic expansion or colour-based alpha refinement. Not human alpha GT.",
+    "rugCount": 0,
+    "closedRugHoles": 0,
+    "rugConfidenceUnknown": 0,
+    "policy": "Preserve complete existing rug outlines; no calibrated semantic confidence",
+    "preparationMs": 652.4000000059605,
+    "builds": 1,
+    "manualOverrides": false,
+    "areaStatistics": "automatic photo masks before explicit Add overrides"
+  }
+}

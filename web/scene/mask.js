@@ -21,8 +21,10 @@
  * Le tracé se fait sur un canevas hors écran, en une passe par zone puis une
  * lecture unique — lire un canevas est de loin l'opération la plus coûteuse.
  */
+import {buildConservativeOcclusion} from './conservative-occlusion.js';
+import {mergeSourceTracedOcclusion} from './source-traced-occlusion.js';
 import { zonePolygon } from './schema.js';
-import { refineOcclusion, foregroundCompositeSource } from './occlusion-refiner.js';
+import { refineOcclusion } from './occlusion-refiner.js';
 
 const MAX_HISTORY = 60;
 
@@ -36,7 +38,7 @@ const trace = (ctx, points, width, height) => {
   ctx.closePath();
 };
 
-export function createSceneMasks(scene, width, height, source = null) {
+export function createSceneMasks(scene, width, height, source = null, sourceSize = null) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -59,8 +61,10 @@ export function createSceneMasks(scene, width, height, source = null) {
   let hasOcclusion = false;
   let occlusionSignature = null;
   let dirty = true;
-  let backgroundSamples = [], compositeSource = source;
+  let compositeSource = source;
   let refinement = {changed:0,boundaryPixels:0,ms:0};
+  let protection=null,protectionBuilds=0;
+  const confirmedMask=new Uint8ClampedArray(width*height),uncertainMask=new Uint8ClampedArray(width*height),contactMask=new Uint8ClampedArray(width*height);
 
   /* ---------------- Tracé ---------------- */
 
@@ -165,14 +169,14 @@ export function createSceneMasks(scene, width, height, source = null) {
     // Detect actual occluder edits so other editors still invalidate correctly.
     const nextOcclusionSignature = JSON.stringify(scene.occluders);
     if (nextOcclusionSignature !== occlusionSignature) {
+      const occlusionStarted=performance.now();
       refinement = {changed:0,boundaryPixels:0,ms:0};
-      backgroundSamples = [];
       occlusion.fill(0);
       hasOcclusion = false;
       if (scene.occluders.length) {
         ctx.clearRect(0, 0, width, height);
         ctx.fillStyle = '#fff';
-        scene.occluders.forEach((occluder) => {
+        scene.occluders.filter(o => o.contourPolicy !== 'source-traced').forEach((occluder) => {
           // Backend contours are image-refined. Canvas polygon AA provides a
           // subpixel transition; outward blur would restore old floor around objects.
           ctx.save();
@@ -190,19 +194,39 @@ export function createSceneMasks(scene, width, height, source = null) {
           }
         }
       }
+      const coarse=new Uint8ClampedArray(occlusion);
       if (hasOcclusion && source && scene.occluders.some(o => ['furniture','rug','mask-opening'].includes(o.kind))) {
         refinement = refineOcclusion(occlusion, source.data, width, height);
         occlusion.set(refinement.alpha);
-        backgroundSamples = refinement.backgrounds || [];
         delete refinement.backgrounds;
         delete refinement.alpha;
       }
-      baseOcclusion.set(occlusion);
+      const rasterGroup=(items,fillRug=false)=>{
+        ctx.clearRect(0,0,width,height);ctx.fillStyle='#fff';
+        for(const o of items){ctx.beginPath();trace(ctx,o.polygon,width,height);if(!fillRug)for(const hole of o.holes||[])trace(ctx,hole,width,height);ctx.fill('evenodd');}
+        const bytes=ctx.getImageData(0,0,width,height).data,out=new Uint8ClampedArray(width*height);for(let i=0;i<out.length;i++)out[i]=bytes[i*4+3];return out;
+      };
+      // A rug is an opaque source-RGB patch, including internal segmentation
+      // holes. This is a conservative policy, not a claimed confidence estimate.
+      // The existing outer contour is retained: no bounding box or convex hull.
+      const rugs=scene.occluders.filter(o=>o.kind==='rug'&&o.contourPolicy!=='source-traced');
+      const rug=rasterGroup(rugs,true);
+      const lowConfidence=rasterGroup(scene.occluders.filter(o=>o.contourPolicy!=='source-traced'&&(o.confidence==null||o.confidence<.6)));
+      protection=buildConservativeOcclusion({coarse,refined:occlusion,rug,lowConfidence,coverage,rgba:source?.data,width,height,sourceWidth:sourceSize?.width||scene.image.width||width,sourceHeight:sourceSize?.height||scene.image.height||height});
+      const sourceTraced=scene.occluders.filter(o=>o.contourPolicy==='source-traced');
+      if(sourceTraced.length){
+        protection=mergeSourceTracedOcclusion(protection,{traced:rasterGroup(sourceTraced),coverage,refined:occlusion,count:sourceTraced.length});
+        hasOcclusion=hasOcclusion||protection.merged.some(v=>v>0);
+      }
+      Object.assign(protection.stats,{rugCount:rugs.length,closedRugHoles:rugs.reduce((n,o)=>n+(o.holes?.length||0),0),rugConfidenceUnknown:rugs.filter(o=>o.confidence==null).length,policy:'Preserve complete existing rug outlines; no calibrated semantic confidence',preparationMs:performance.now()-occlusionStarted});
+      protectionBuilds++;baseOcclusion.set(protection.merged);
+      confirmedMask.set(protection.confirmed);uncertainMask.set(protection.uncertain);contactMask.set(protection.contact);
       occlusionSignature = nextOcclusionSignature;
     }
 
 
     occlusion.set(baseOcclusion);
+    if(protection){confirmedMask.set(protection.confirmed);uncertainMask.set(protection.uncertain);contactMask.set(protection.contact);}
     const additions = strokes.filter(stroke => stroke.mode === 'add');
     if (additions.length) {
       ctx.clearRect(0, 0, width, height);
@@ -223,7 +247,7 @@ export function createSceneMasks(scene, width, height, source = null) {
         const alpha = ctx.getImageData(x0, y0, stride, y1 - y0).data;
         for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
           const i = y * width + x, p = ((y - y0) * stride + x - x0) * 4 + 3;
-          occlusion[i] = Math.round(baseOcclusion[i] * (1 - alpha[p] / 255));
+          const keep=1-alpha[p]/255;occlusion[i]=Math.round(baseOcclusion[i]*keep);confirmedMask[i]=Math.round(confirmedMask[i]*keep);uncertainMask[i]=Math.round(uncertainMask[i]*keep);contactMask[i]=Math.round(contactMask[i]*keep);
         }
       }
     }
@@ -231,7 +255,9 @@ export function createSceneMasks(scene, width, height, source = null) {
     for (let i=0;i<coverage.length;i++) {
       visibleCoverage[i] = Math.round(coverage[i] * (1-occlusion[i]/255));
     }
-    compositeSource = foregroundCompositeSource(source, coverage, occlusion, baseOcclusion, backgroundSamples);
+    // Conservative preservation uses source RGB directly, including mixed pixels.
+    // Do not inverse-unmix or invent object edge colours in this strategy.
+    compositeSource = source;
     dirty = false;
   }
 
@@ -244,6 +270,11 @@ export function createSceneMasks(scene, width, height, source = null) {
     height,
 
     get compositeSource() { ensure(); return compositeSource; },
+    get confirmedOccluderMask(){ensure();return confirmedMask;},
+    get uncertainOccluderMask(){ensure();return uncertainMask;},
+    get contactProtectionMask(){ensure();return contactMask;},
+    get occlusionComplexity(){ensure();return protection?.complexity||null;},
+    get occlusionSafety(){ensure();return {...protection?.stats,builds:protectionBuilds,manualOverrides:strokes.some(s=>s.mode==='add'),areaStatistics:'automatic photo masks before explicit Add overrides'};},
     get refinement() { ensure(); return {...refinement}; },
     get labels() {
       ensure();
@@ -359,6 +390,8 @@ export function createSceneMasks(scene, width, height, source = null) {
       redoStack = [];
       dirty = true;
     },
+    snapshotEdits(){return {polygons:[...polygons].map(([id,p])=>[id,p.map(q=>({...q}))]),strokes:strokes.map(s=>({...s,radius:s.radius/Math.max(width,height),points:s.points.map(p=>({...p}))})),redo:redoStack.map(s=>({...s,radius:s.radius/Math.max(width,height),points:s.points.map(p=>({...p}))}))};},
+    restoreEdits(saved){if(!saved)return;for(const[id,p]of saved.polygons)polygons.set(id,p.map(q=>({...q})));strokes=saved.strokes.map(s=>({...s,radius:s.radius*Math.max(width,height),points:s.points.map(p=>({...p}))}));redoStack=(saved.redo||[]).map(s=>({...s,radius:s.radius*Math.max(width,height),points:s.points.map(p=>({...p}))}));dirty=true;},
     canUndo: () => strokes.length > 0,
     canRedo: () => redoStack.length > 0,
     hasStrokes: () => strokes.length > 0,

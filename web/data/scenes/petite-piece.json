@@ -4,7 +4,7 @@
   "label": "Petit bureau",
   "status": "experimental",
   "source": "precalibrated",
-  "note": "Petit bureau d'angle. C'est la scène la plus rigoureusement calibrée du lot après le séjour et la chambre, parce que la photo s'y prêtait — et elle a été choisie pour ça, par le pré-filtre, avant tout calibrage.\n\nPRÉ-FILTRE. Quatre candidates qualifiées en une dizaine de secondes chacune. Celle-ci a été retenue sur la corrélation du balayage angulaire du sol : r = −0,77 pour un balayage de 105 degrés, contre 0,27 à 0,37 pour les autres. C'est la mesure qui dit qu'une famille de lignes du sol converge vraiment, donc qu'un point de fuite est lisible. Flèche d'arc 1,38 px sur une arête bien décrite : pas de distorsion optique.\n\nDEUX DIRECTIONS MESURÉES, ET LA FOCALE AVEC.\n\nDirection du mur gauche : son pied a été relevé par seuil de teinte et de luminance, puis ajusté en moindres carrés totaux — 75 points retenus sur 75, résidu max 1,36 px, résidu moyen 0,42. Le meilleur ajustement obtenu sur ce dépôt. Le bord bas du second cadre accroché à ce même mur donne une seconde horizontale de son plan (résidu max 1,80 px). Leur intersection est la fuite de cette direction : (0,8656 ; 0,4570).\n\nDirection du mur de la fenêtre : l'appui de fenêtre, horizontale de ce plan, ajusté sur 109 points retenus sur 115, résidu max 1,67 px, résidu moyen 0,43. Croisé avec l'horizon, il donne (−0,7071 ; 0,4570).\n\nLes deux fuites encadrent le point principal — le produit scalaire est négatif — donc la focale se déduit de l'orthogonalité : 1062 px, champ 74 degrés. C'est l'équivalent d'un 24 mm sur plein format, ce qui est plausible pour une photo d'intérieur. Les scènes calibrées précédemment impliquaient 100 à 126 degrés, ce qui l'était moins.\n\nTROIS VÉRIFICATIONS INDÉPENDANTES.\n\n(1) La direction des joints du parquet, relevée au tenseur de structure en 12 points du sol (66 intersections deux à deux, angles balayant 154 à 94 degrés de façon monotone), fuit vers (0,8107 ; 0,4333). Elle tombe à 88 px en x et 25 px en y de la fuite du mur gauche, sur un point situé à plus de 1400 px de la zone mesurée : les lames de ce sol suivent bien ce mur.\n\n(2) Concordance des côtés opposés du quadrilatère : 0,00 % en largeur, 0,01 % en profondeur. Le quadrilatère est l'image d'un rectangle.\n\n(3) Le pas des lames existantes, mesuré sur deux coupes en travers et converti en mètres par le modèle de caméra, donne 18,6 et 19,4 cm. C'est une largeur de lame standard, et c'est la vérification la plus parlante : elle met à l'épreuve l'horizon, la focale ET la hauteur d'œil d'un coup.\n\nDÉCLARÉ. La hauteur d'œil, 1,45 m, est le seul paramètre posé — la focale ne la contraint pas. Elle est retenue parce qu'elle est la valeur qui fait tomber le pas des lames sur 19 cm ; à 1,35 m il descend à 17,3 cm, à 1,65 m il monte à 21,2. Le rectangle de référence mesure alors 3,25 × 1,81 m.\n\nContour affiné : gradient médian 10,0 → 25,7 (×2,57).\n\nPOURQUOI ELLE RESTE EXPERIMENTALE. Trois reserves, mesurees.\n\n(1) La direction du mur de la fenetre ne repose que sur l appui de fenetre. Son ajustement est excellent (109 points sur 115, residu max 1,67 px) mais il ne couvre que 0,21 de largeur d image, et sa fuite est extrapolee a 0,71 largeur du bord. Le pied de ce mur, qui l aurait recoupee, n est visible nulle part : le secretaire l occulte de 0,44 a 0,64, le radiateur de 0,62 a 0,89, et au-dela de 0,885 il y a un retour de mur — le segment que l on y releve appartient a un autre plan, ce qui a d abord fait croire a une corroboration.\n\nCe qui soutient tout de meme cette direction : la focale qui en decoule (1062 px, 74 degres) donne un pas de lames de 18,6 et 19,4 cm sur deux coupes independantes. Une fuite franchement fausse ne produirait pas une largeur de lame standard.\n\n(2) Le contour longe la plinthe de trop pres. Au rendu, une bande pale court le long des deux plinthes : le masque monte de quelques pixels sur elles, et comme l eclairement est relu dans la photo, ces pixels ressortent delaves au lieu de bois. L affineur cherche le maximum de gradient et attrape volontiers l arete HAUTE d une plinthe plutot que son pied — meme cause que sur l appartement ancien. Le remede est de reprendre le contour sur les droites mesurees, decalees de quelques pixels dans le sol ; il n a pas ete applique ici parce que la droite du mur droit n est pas fiable (voir 1).\n\n(3) Les occultations du secretaire et du radiateur sont des boites englobantes ajustees a leur contour visible, pas des silhouettes. Le sol du fond de cette piece est plus clair que celui du premier plan — la fenetre est juste la — et le seuil de luminance qui avait servi pour les pieds de la console de l appartement ancien attrape ici le sol lui-meme. Les trois pieds de la chaise sont, eux, releves a la main et corrects au rendu.\n\nCE QUI EST DEJA SOLIDE, et qui rend cette scene la plus prometteuse du lot : la direction du mur gauche, la perspective au rendu, l echelle des lames, et la couverture du cas « petite piece » qui manque encore.",
+  "note": "Petit bureau d'angle. C'est la scène la plus rigoureusement calibrée du lot après le séjour et la chambre, parce que la photo s'y prêtait — et elle a été choisie pour ça, par le pré-filtre, avant tout calibrage.\n\nPRÉ-FILTRE. Quatre candidates qualifiées en une dizaine de secondes chacune. Celle-ci a été retenue sur la corrélation du balayage angulaire du sol : r = −0,77 pour un balayage de 105 degrés, contre 0,27 à 0,37 pour les autres. C'est la mesure qui dit qu'une famille de lignes du sol converge vraiment, donc qu'un point de fuite est lisible. Flèche d'arc 1,38 px sur une arête bien décrite : pas de distorsion optique.\n\nDEUX DIRECTIONS MESURÉES, ET LA FOCALE AVEC.\n\nDirection du mur gauche : son pied a été relevé par seuil de teinte et de luminance, puis ajusté en moindres carrés totaux — 75 points retenus sur 75, résidu max 1,36 px, résidu moyen 0,42. Le meilleur ajustement obtenu sur ce dépôt. Le bord bas du second cadre accroché à ce même mur donne une seconde horizontale de son plan (résidu max 1,80 px). Leur intersection est la fuite de cette direction : (0,8656 ; 0,4570).\n\nDirection du mur de la fenêtre : l'appui de fenêtre, horizontale de ce plan, ajusté sur 109 points retenus sur 115, résidu max 1,67 px, résidu moyen 0,43. Croisé avec l'horizon, il donne (−0,7071 ; 0,4570).\n\nLes deux fuites encadrent le point principal — le produit scalaire est négatif — donc la focale se déduit de l'orthogonalité : 1062 px, champ 74 degrés. C'est l'équivalent d'un 24 mm sur plein format, ce qui est plausible pour une photo d'intérieur. Les scènes calibrées précédemment impliquaient 100 à 126 degrés, ce qui l'était moins.\n\nTROIS VÉRIFICATIONS INDÉPENDANTES.\n\n(1) La direction des joints du parquet, relevée au tenseur de structure en 12 points du sol (66 intersections deux à deux, angles balayant 154 à 94 degrés de façon monotone), fuit vers (0,8107 ; 0,4333). Elle tombe à 88 px en x et 25 px en y de la fuite du mur gauche, sur un point situé à plus de 1400 px de la zone mesurée : les lames de ce sol suivent bien ce mur.\n\n(2) Concordance des côtés opposés du quadrilatère : 0,00 % en largeur, 0,01 % en profondeur. Le quadrilatère est l'image d'un rectangle.\n\n(3) Le pas des lames existantes, mesuré sur deux coupes en travers et converti en mètres par le modèle de caméra, donne 18,6 et 19,4 cm. C'est une largeur de lame standard, et c'est la vérification la plus parlante : elle met à l'épreuve l'horizon, la focale ET la hauteur d'œil d'un coup.\n\nDÉCLARÉ. La hauteur d'œil, 1,45 m, est le seul paramètre posé — la focale ne la contraint pas. Elle est retenue parce qu'elle est la valeur qui fait tomber le pas des lames sur 19 cm ; à 1,35 m il descend à 17,3 cm, à 1,65 m il monte à 21,2. Le rectangle de référence mesure alors 3,25 × 1,81 m.\n\nContour affiné : gradient médian 10,0 → 25,7 (×2,57).\n\nPOURQUOI ELLE RESTE EXPERIMENTALE. Trois reserves, mesurees.\n\n(1) La direction du mur de la fenetre ne repose que sur l appui de fenetre. Son ajustement est excellent (109 points sur 115, residu max 1,67 px) mais il ne couvre que 0,21 de largeur d image, et sa fuite est extrapolee a 0,71 largeur du bord. Le pied de ce mur, qui l aurait recoupee, n est visible nulle part : le secretaire l occulte de 0,44 a 0,64, le radiateur de 0,62 a 0,89, et au-dela de 0,885 il y a un retour de mur — le segment que l on y releve appartient a un autre plan, ce qui a d abord fait croire a une corroboration.\n\nCe qui soutient tout de meme cette direction : la focale qui en decoule (1062 px, 74 degres) donne un pas de lames de 18,6 et 19,4 cm sur deux coupes independantes. Une fuite franchement fausse ne produirait pas une largeur de lame standard.\n\n(2) Le contour longe la plinthe de trop pres. Au rendu, une bande pale court le long des deux plinthes : le masque monte de quelques pixels sur elles, et comme l eclairement est relu dans la photo, ces pixels ressortent delaves au lieu de bois. L affineur cherche le maximum de gradient et attrape volontiers l arete HAUTE d une plinthe plutot que son pied — meme cause que sur l appartement ancien. Le remede est de reprendre le contour sur les droites mesurees, decalees de quelques pixels dans le sol ; il n a pas ete applique ici parce que la droite du mur droit n est pas fiable (voir 1).\n\n(3) Les occultations du secretaire et du radiateur sont des boites englobantes ajustees a leur contour visible, pas des silhouettes. Le sol du fond de cette piece est plus clair que celui du premier plan — la fenetre est juste la — et le seuil de luminance qui avait servi pour les pieds de la console de l appartement ancien attrape ici le sol lui-meme. Les trois pieds de la chaise sont, eux, releves a la main et corrects au rendu.\n\nCE QUI EST DEJA SOLIDE, et qui rend cette scene la plus prometteuse du lot : la direction du mur gauche, la perspective au rendu, l echelle des lames, et la couverture du cas « petite piece » qui manque encore.\n\nRévision des contours : pieds du secrétaire et de la chaise repris sur la source, pied arrière ajouté, tuyaux du radiateur préservés et domaine sol recadré sous les plinthes. Tracés éditoriaux, sans GT alpha humaine certifiée ; caméra et plans conservés.",
   "image": {
     "file": "room-petite-piece.jpg",
     "width": 1600,
@@ -86,136 +86,76 @@
       "mask": {
         "polygon": [
           {
-            "x": 0.0012,
-            "y": 0.9532
+            "x": 0.02625,
+            "y": 1.0
           },
           {
-            "x": 0.0243,
-            "y": 0.9458
+            "x": 0.078125,
+            "y": 0.9690721649484536
           },
           {
-            "x": 0.0476,
-            "y": 0.9342
+            "x": 0.15625,
+            "y": 0.922211808809747
           },
           {
-            "x": 0.0619,
-            "y": 0.9255
+            "x": 0.234375,
+            "y": 0.8734770384254921
           },
           {
-            "x": 0.0947,
-            "y": 0.9126
+            "x": 0.30625,
+            "y": 0.831302717900656
           },
           {
-            "x": 0.1121,
-            "y": 0.9026
+            "x": 0.378125,
+            "y": 0.7919400187441424
           },
           {
-            "x": 0.1772,
-            "y": 0.8712
+            "x": 0.3825,
+            "y": 0.7919400187441424
           },
           {
-            "x": 0.2148,
-            "y": 0.8615
+            "x": 0.45,
+            "y": 0.8163074039362699
           },
           {
-            "x": 0.2791,
-            "y": 0.8219
+            "x": 0.5125,
+            "y": 0.8350515463917526
           },
           {
-            "x": 0.34,
-            "y": 0.7799
+            "x": 0.56375,
+            "y": 0.851921274601687
           },
           {
-            "x": 0.3681,
-            "y": 0.7703
+            "x": 0.61125,
+            "y": 0.8106841611996252
           },
           {
-            "x": 0.3871,
-            "y": 0.7689
+            "x": 0.6875,
+            "y": 0.831302717900656
           },
           {
-            "x": 0.4,
-            "y": 0.7704
+            "x": 0.75,
+            "y": 0.851921274601687
           },
           {
-            "x": 0.4409,
-            "y": 0.7837
+            "x": 0.825,
+            "y": 0.8734770384254921
           },
           {
-            "x": 0.4758,
-            "y": 0.779
+            "x": 0.890625,
+            "y": 0.8903467666354264
           },
           {
-            "x": 0.5263,
-            "y": 0.7819
+            "x": 0.90625,
+            "y": 0.895032802249297
           },
           {
-            "x": 0.5768,
-            "y": 0.7873
-          },
-          {
-            "x": 0.6113,
-            "y": 0.7945
-          },
-          {
-            "x": 0.6397,
-            "y": 0.7975
-          },
-          {
-            "x": 0.6774,
-            "y": 0.8051
-          },
-          {
-            "x": 0.6838,
-            "y": 0.8047
-          },
-          {
-            "x": 0.7098,
-            "y": 0.7979
-          },
-          {
-            "x": 0.7226,
-            "y": 0.7984
-          },
-          {
-            "x": 0.8264,
-            "y": 0.8256
-          },
-          {
-            "x": 0.8588,
-            "y": 0.8401
-          },
-          {
-            "x": 0.9158,
-            "y": 0.8607
-          },
-          {
-            "x": 0.9396,
-            "y": 0.8706
-          },
-          {
-            "x": 0.9734,
-            "y": 0.8778
-          },
-          {
-            "x": 1,
-            "y": 0.89
-          },
-          {
-            "x": 1,
-            "y": 1
-          },
-          {
-            "x": 0,
-            "y": 1
-          },
-          {
-            "x": 0,
-            "y": 0.9568
+            "x": 0.9875,
+            "y": 1.0
           }
         ],
         "holes": [],
-        "note": "Relevé sur la vue graduée puis affiné sur les arêtes de l'image. Il passe derrière le secrétaire et le radiateur : ce sont les occultations qui les restituent, pas le contour qui les évite."
+        "note": "Bord sol/plinthe relevé sur la photo master ; portions masquées interpolées entre les segments visibles. Ne change pas le plan de projection."
       }
     }
   ],
@@ -272,36 +212,48 @@
       "kind": "furniture",
       "polygon": [
         {
-          "x": 0.433,
-          "y": 0.5998
+          "x": 0.310625,
+          "y": 0.6016869728209935
         },
         {
-          "x": 0.433,
-          "y": 0.6898
+          "x": 0.361875,
+          "y": 0.5866916588566073
         },
         {
-          "x": 0.433,
-          "y": 0.7798
+          "x": 0.565625,
+          "y": 0.60543580131209
         },
         {
-          "x": 0.4574,
-          "y": 0.791
+          "x": 0.566875,
+          "y": 0.6804123711340206
         },
         {
-          "x": 0.4761,
-          "y": 0.7985
+          "x": 0.555625,
+          "y": 0.7122774133083412
         },
         {
-          "x": 0.642,
-          "y": 0.7985
+          "x": 0.53125,
+          "y": 0.7403936269915652
         },
         {
-          "x": 0.642,
-          "y": 0.6898
+          "x": 0.48375,
+          "y": 0.7591377694470478
         },
         {
-          "x": 0.642,
-          "y": 0.5998
+          "x": 0.4475,
+          "y": 0.7432052483598875
+        },
+        {
+          "x": 0.44625,
+          "y": 0.6597938144329897
+        },
+        {
+          "x": 0.35375,
+          "y": 0.6447985004686035
+        },
+        {
+          "x": 0.310625,
+          "y": 0.633552014995314
         }
       ],
       "contact": [
@@ -314,7 +266,8 @@
           "y": 0.7985
         }
       ],
-      "depth": 0.55
+      "depth": 0.55,
+      "contourPolicy": "source-traced"
     },
     {
       "id": "chaise-assise",
@@ -348,33 +301,86 @@
       "kind": "furniture",
       "polygon": [
         {
-          "x": 0.331,
-          "y": 0.75
+          "x": 0.3390625,
+          "y": 0.7319587628865979
         },
         {
-          "x": 0.343,
-          "y": 0.75
+          "x": 0.3434375,
+          "y": 0.7347703842549204
         },
         {
-          "x": 0.319,
-          "y": 0.876
+          "x": 0.3396875,
+          "y": 0.7572633552014996
         },
         {
-          "x": 0.307,
-          "y": 0.876
+          "x": 0.33387500000000003,
+          "y": 0.7863167760074976
+        },
+        {
+          "x": 0.32768749999999996,
+          "y": 0.8163074039362699
+        },
+        {
+          "x": 0.3220625,
+          "y": 0.8472352389878163
+        },
+        {
+          "x": 0.316125,
+          "y": 0.8772258669165885
+        },
+        {
+          "x": 0.311125,
+          "y": 0.9025304592314901
+        },
+        {
+          "x": 0.3096875,
+          "y": 0.9086223055295221
+        },
+        {
+          "x": 0.308375,
+          "y": 0.9109653233364574
+        },
+        {
+          "x": 0.306375,
+          "y": 0.9098406747891283
+        },
+        {
+          "x": 0.3059375,
+          "y": 0.9072164948453608
+        },
+        {
+          "x": 0.3084375,
+          "y": 0.8931583880037488
+        },
+        {
+          "x": 0.313125,
+          "y": 0.8697282099343955
+        },
+        {
+          "x": 0.319375,
+          "y": 0.8397375820056232
+        },
+        {
+          "x": 0.325,
+          "y": 0.8097469540768509
+        },
+        {
+          "x": 0.33125,
+          "y": 0.7788191190253045
         }
       ],
       "contact": [
         {
-          "x": 0.307,
-          "y": 0.876
+          "x": 0.3065625,
+          "y": 0.9090909090909091
         },
         {
-          "x": 0.319,
-          "y": 0.876
+          "x": 0.309375,
+          "y": 0.9090909090909091
         }
       ],
-      "depth": 0.46
+      "depth": 0.46,
+      "contourPolicy": "source-traced"
     },
     {
       "id": "chaise-pied-avant-droit",
@@ -382,33 +388,138 @@
       "kind": "furniture",
       "polygon": [
         {
-          "x": 0.414,
-          "y": 0.75
+          "x": 0.41575,
+          "y": 0.7460168697282099
         },
         {
-          "x": 0.426,
-          "y": 0.75
+          "x": 0.41393749999999996,
+          "y": 0.7591377694470478
         },
         {
-          "x": 0.412,
-          "y": 0.876
+          "x": 0.412375,
+          "y": 0.7760074976569822
         },
         {
-          "x": 0.4,
-          "y": 0.876
+          "x": 0.4105,
+          "y": 0.7938144329896907
+        },
+        {
+          "x": 0.40831249999999997,
+          "y": 0.8134957825679475
+        },
+        {
+          "x": 0.40668750000000004,
+          "y": 0.8322399250234301
+        },
+        {
+          "x": 0.4045625,
+          "y": 0.851921274601687
+        },
+        {
+          "x": 0.4026875,
+          "y": 0.872539831302718
+        },
+        {
+          "x": 0.40075000000000005,
+          "y": 0.8931583880037488
+        },
+        {
+          "x": 0.39887500000000004,
+          "y": 0.9137769447047798
+        },
+        {
+          "x": 0.3969375,
+          "y": 0.9343955014058107
+        },
+        {
+          "x": 0.395125,
+          "y": 0.9531396438612934
+        },
+        {
+          "x": 0.3940625,
+          "y": 0.9592314901593252
+        },
+        {
+          "x": 0.39375,
+          "y": 0.9615745079662605
+        },
+        {
+          "x": 0.3948125,
+          "y": 0.9634489222118088
+        },
+        {
+          "x": 0.3968125,
+          "y": 0.9638238050609186
+        },
+        {
+          "x": 0.3978125,
+          "y": 0.9618556701030927
+        },
+        {
+          "x": 0.3978125,
+          "y": 0.9578256794751641
+        },
+        {
+          "x": 0.39875,
+          "y": 0.9475164011246485
+        },
+        {
+          "x": 0.4001875,
+          "y": 0.92970946579194
+        },
+        {
+          "x": 0.401875,
+          "y": 0.9100281162136832
+        },
+        {
+          "x": 0.40362499999999996,
+          "y": 0.8912839737582006
+        },
+        {
+          "x": 0.40549999999999997,
+          "y": 0.872539831302718
+        },
+        {
+          "x": 0.407375,
+          "y": 0.8528584817244611
+        },
+        {
+          "x": 0.409375,
+          "y": 0.8331771321462043
+        },
+        {
+          "x": 0.41125,
+          "y": 0.8144329896907216
+        },
+        {
+          "x": 0.41331249999999997,
+          "y": 0.795688847235239
+        },
+        {
+          "x": 0.4150625,
+          "y": 0.7769447047797563
+        },
+        {
+          "x": 0.416875,
+          "y": 0.7591377694470478
+        },
+        {
+          "x": 0.41875,
+          "y": 0.7446110590440488
         }
       ],
       "contact": [
         {
-          "x": 0.4,
-          "y": 0.876
+          "x": 0.394375,
+          "y": 0.9634489222118088
         },
         {
-          "x": 0.412,
-          "y": 0.876
+          "x": 0.3971875,
+          "y": 0.9634489222118088
         }
       ],
-      "depth": 0.46
+      "depth": 0.46,
+      "contourPolicy": "source-traced"
     },
     {
       "id": "chaise-pied-droit",
@@ -416,33 +527,452 @@
       "kind": "furniture",
       "polygon": [
         {
-          "x": 0.449,
-          "y": 0.75
+          "x": 0.448125,
+          "y": 0.7385192127460168
+        },
+        {
+          "x": 0.45268749999999996,
+          "y": 0.7403936269915652
+        },
+        {
+          "x": 0.45525,
+          "y": 0.767572633552015
+        },
+        {
+          "x": 0.45831249999999996,
+          "y": 0.8003748828491096
         },
         {
           "x": 0.461,
-          "y": 0.75
+          "y": 0.8322399250234301
         },
         {
-          "x": 0.474,
-          "y": 0.868
+          "x": 0.464125,
+          "y": 0.8575445173383318
         },
         {
-          "x": 0.462,
-          "y": 0.868
+          "x": 0.464625,
+          "y": 0.8629803186504217
+        },
+        {
+          "x": 0.46362499999999995,
+          "y": 0.8656982193064667
+        },
+        {
+          "x": 0.4613125,
+          "y": 0.8662605435801312
+        },
+        {
+          "x": 0.4599375,
+          "y": 0.8637300843486411
+        },
+        {
+          "x": 0.45925,
+          "y": 0.851921274601687
+        },
+        {
+          "x": 0.4566875,
+          "y": 0.8266166822867854
+        },
+        {
+          "x": 0.45375,
+          "y": 0.7966260543580131
+        },
+        {
+          "x": 0.450625,
+          "y": 0.7656982193064668
         }
       ],
       "contact": [
         {
-          "x": 0.462,
-          "y": 0.868
+          "x": 0.460625,
+          "y": 0.8650421743205249
         },
         {
-          "x": 0.474,
-          "y": 0.868
+          "x": 0.46375,
+          "y": 0.8650421743205249
         }
       ],
-      "depth": 0.5
+      "depth": 0.5,
+      "contourPolicy": "source-traced"
+    },
+    {
+      "id": "bureau-pied-avant",
+      "label": "Secrétaire, pied avant",
+      "kind": "furniture",
+      "depth": 0.5,
+      "polygon": [
+        {
+          "x": 0.4965625,
+          "y": 0.7497656982193065
+        },
+        {
+          "x": 0.5123125000000001,
+          "y": 0.7525773195876289
+        },
+        {
+          "x": 0.514375,
+          "y": 0.7872539831302718
+        },
+        {
+          "x": 0.51625,
+          "y": 0.8247422680412371
+        },
+        {
+          "x": 0.51875,
+          "y": 0.8622305529522024
+        },
+        {
+          "x": 0.520625,
+          "y": 0.8997188378631678
+        },
+        {
+          "x": 0.521875,
+          "y": 0.9259606373008434
+        },
+        {
+          "x": 0.52125,
+          "y": 0.9325210871602624
+        },
+        {
+          "x": 0.519375,
+          "y": 0.936269915651359
+        },
+        {
+          "x": 0.515625,
+          "y": 0.9372071227741331
+        },
+        {
+          "x": 0.5125,
+          "y": 0.9343955014058107
+        },
+        {
+          "x": 0.51125,
+          "y": 0.9259606373008434
+        },
+        {
+          "x": 0.50875,
+          "y": 0.8922211808809747
+        },
+        {
+          "x": 0.505625,
+          "y": 0.8547328959700093
+        },
+        {
+          "x": 0.5028125,
+          "y": 0.8181818181818182
+        },
+        {
+          "x": 0.5,
+          "y": 0.7825679475164011
+        }
+      ],
+      "contourPolicy": "source-traced",
+      "contact": [
+        {
+          "x": 0.515,
+          "y": 0.936269915651359
+        },
+        {
+          "x": 0.52,
+          "y": 0.936269915651359
+        }
+      ]
+    },
+    {
+      "id": "bureau-pied-arriere-droit",
+      "label": "Secrétaire, pied arrière droit",
+      "kind": "furniture",
+      "depth": 0.5,
+      "polygon": [
+        {
+          "x": 0.5275,
+          "y": 0.7441424554826617
+        },
+        {
+          "x": 0.53125,
+          "y": 0.7619493908153702
+        },
+        {
+          "x": 0.5353125,
+          "y": 0.781630740393627
+        },
+        {
+          "x": 0.5390625,
+          "y": 0.8013120899718837
+        },
+        {
+          "x": 0.54375,
+          "y": 0.8209934395501406
+        },
+        {
+          "x": 0.549375,
+          "y": 0.8397375820056232
+        },
+        {
+          "x": 0.553125,
+          "y": 0.8481724461105904
+        },
+        {
+          "x": 0.556875,
+          "y": 0.8509840674789129
+        },
+        {
+          "x": 0.56125,
+          "y": 0.8500468603561387
+        },
+        {
+          "x": 0.56375,
+          "y": 0.8462980318650422
+        },
+        {
+          "x": 0.560625,
+          "y": 0.831302717900656
+        },
+        {
+          "x": 0.555,
+          "y": 0.8050609184629803
+        },
+        {
+          "x": 0.549375,
+          "y": 0.7778819119025304
+        },
+        {
+          "x": 0.543125,
+          "y": 0.7488284910965324
+        },
+        {
+          "x": 0.538125,
+          "y": 0.7328959700093721
+        }
+      ],
+      "contourPolicy": "source-traced",
+      "contact": [
+        {
+          "x": 0.55625,
+          "y": 0.8500468603561387
+        },
+        {
+          "x": 0.56125,
+          "y": 0.8500468603561387
+        }
+      ]
+    },
+    {
+      "id": "bureau-pied-gauche",
+      "label": "Secrétaire, pied gauche",
+      "kind": "furniture",
+      "depth": 0.5,
+      "polygon": [
+        {
+          "x": 0.3275,
+          "y": 0.6551077788191191
+        },
+        {
+          "x": 0.333125,
+          "y": 0.7029053420805998
+        },
+        {
+          "x": 0.3275,
+          "y": 0.7291471415182755
+        },
+        {
+          "x": 0.321875,
+          "y": 0.7582005623242737
+        },
+        {
+          "x": 0.31625,
+          "y": 0.7891283973758201
+        },
+        {
+          "x": 0.31125,
+          "y": 0.8191190253045924
+        },
+        {
+          "x": 0.309375,
+          "y": 0.8294283036551078
+        },
+        {
+          "x": 0.3075,
+          "y": 0.8331771321462043
+        },
+        {
+          "x": 0.305,
+          "y": 0.831302717900656
+        },
+        {
+          "x": 0.30375,
+          "y": 0.8275538894095595
+        },
+        {
+          "x": 0.305625,
+          "y": 0.8144329896907216
+        },
+        {
+          "x": 0.31,
+          "y": 0.788191190253046
+        },
+        {
+          "x": 0.315,
+          "y": 0.7591377694470478
+        },
+        {
+          "x": 0.32,
+          "y": 0.7291471415182755
+        },
+        {
+          "x": 0.324375,
+          "y": 0.7000937207122774
+        }
+      ],
+      "contourPolicy": "source-traced",
+      "contact": [
+        {
+          "x": 0.305,
+          "y": 0.831302717900656
+        },
+        {
+          "x": 0.30875,
+          "y": 0.831302717900656
+        }
+      ]
+    },
+    {
+      "id": "chaise-pied-arriere-centre",
+      "label": "Chaise, pied arrière central",
+      "kind": "furniture",
+      "depth": 0.5,
+      "polygon": [
+        {
+          "x": 0.386625,
+          "y": 0.7563261480787254
+        },
+        {
+          "x": 0.39049999999999996,
+          "y": 0.7563261480787254
+        },
+        {
+          "x": 0.39018749999999996,
+          "y": 0.7825679475164011
+        },
+        {
+          "x": 0.3895625,
+          "y": 0.8116213683223993
+        },
+        {
+          "x": 0.389125,
+          "y": 0.8256794751640113
+        },
+        {
+          "x": 0.38799999999999996,
+          "y": 0.8291471415182756
+        },
+        {
+          "x": 0.386,
+          "y": 0.8298969072164949
+        },
+        {
+          "x": 0.38512500000000005,
+          "y": 0.8284910965323337
+        },
+        {
+          "x": 0.385375,
+          "y": 0.8153701968134958
+        },
+        {
+          "x": 0.38587499999999997,
+          "y": 0.7844423617619494
+        }
+      ],
+      "contourPolicy": "source-traced",
+      "contact": [
+        {
+          "x": 0.385625,
+          "y": 0.8284910965323337
+        },
+        {
+          "x": 0.38875,
+          "y": 0.8284910965323337
+        }
+      ]
+    },
+    {
+      "id": "radiateur-tuyau-gauche",
+      "label": "Radiateur, tuyau gauche",
+      "kind": "fixture",
+      "depth": 0.5,
+      "polygon": [
+        {
+          "x": 0.875,
+          "y": 0.8500468603561387
+        },
+        {
+          "x": 0.87875,
+          "y": 0.8509840674789129
+        },
+        {
+          "x": 0.88125,
+          "y": 0.8687910028116214
+        },
+        {
+          "x": 0.883125,
+          "y": 0.880037488284911
+        },
+        {
+          "x": 0.881875,
+          "y": 0.8847235238987816
+        },
+        {
+          "x": 0.87875,
+          "y": 0.8837863167760075
+        },
+        {
+          "x": 0.876875,
+          "y": 0.8753514526710403
+        },
+        {
+          "x": 0.875625,
+          "y": 0.8641049671977507
+        }
+      ],
+      "contourPolicy": "source-traced"
+    },
+    {
+      "id": "radiateur-tuyau-droit",
+      "label": "Radiateur, tuyau droit",
+      "kind": "fixture",
+      "depth": 0.5,
+      "polygon": [
+        {
+          "x": 0.8875,
+          "y": 0.8537956888472352
+        },
+        {
+          "x": 0.89125,
+          "y": 0.8547328959700093
+        },
+        {
+          "x": 0.89125,
+          "y": 0.8744142455482662
+        },
+        {
+          "x": 0.89375,
+          "y": 0.8819119025304593
+        },
+        {
+          "x": 0.8925,
+          "y": 0.8865979381443299
+        },
+        {
+          "x": 0.88875,
+          "y": 0.8856607310215557
+        },
+        {
+          "x": 0.8875,
+          "y": 0.8791002811621368
+        }
+      ],
+      "contourPolicy": "source-traced"
     }
   ],
   "light": {

@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Revue plinthe V3</title>
+<style>
+:root{--fond:#121212;--carte:#1d1d1d;--texte:#eee;--doux:#aaa;--ok:#3fbf6a;--non:#e5534b;--corr:#f0a33a;--bord:#333}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;font:15px/1.45 system-ui,sans-serif;background:var(--fond);color:var(--texte)}
+h1{font-size:20px;margin:0 0 6px}
+.note{color:#fc6;margin:0 0 12px;font-size:13px}
+.onglets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.onglets button{min-height:44px;padding:6px 12px;border:1px solid var(--bord);border-radius:8px;background:var(--carte);color:var(--texte);font:inherit;cursor:pointer}
+.onglets button[aria-selected=true]{outline:2px solid #6aa7ff}
+.badge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:10px;font-size:12px;background:#444}
+.badge.accepted{background:var(--ok)}.badge.rejected{background:var(--non)}.badge.corrected{background:var(--corr);color:#111}
+.carte{background:var(--carte);border:1px solid var(--bord);border-radius:10px;padding:12px;margin-bottom:10px}
+.question{font-size:17px;font-weight:600;margin:0 0 8px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:0;font-size:13px}
+dt{color:var(--doux)}dd{margin:0;word-break:break-word}
+.vues{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+select,input,textarea,button{font:inherit}
+select,input[type=text]{min-height:44px;padding:4px 8px;border-radius:6px;border:1px solid var(--bord);background:#2a2a2a;color:var(--texte)}
+input[type=range]{flex:1 1 200px;min-height:44px}
+.stage{position:relative;width:100%;max-width:1400px;line-height:0;background:#000}
+.stage img{width:100%;height:auto;display:block}
+#haut{position:absolute;inset:0}
+#dessin{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#dessin.actif{pointer-events:auto;touch-action:none;cursor:crosshair}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.actions button,.outils button,.fichiers button{min-height:44px;padding:8px 14px;border-radius:8px;border:0;cursor:pointer}
+#accepter{background:var(--ok);color:#06210f}#refuser{background:var(--non);color:#fff}#corriger{background:var(--corr);color:#111}
+.outils{display:none;flex-wrap:wrap;gap:8px;margin:8px 0}.outils.visible{display:flex}
+.outils button,.fichiers button{background:#3a3a3a;color:var(--texte)}
+textarea{width:100%;min-height:60px;padding:8px;border-radius:6px;border:1px solid var(--bord);background:#2a2a2a;color:var(--texte)}
+#statut{font-weight:600}
+.fichiers{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+label.champ{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--doux);margin:6px 0}
+@media (max-width:600px){body{padding:10px}h1{font-size:18px}.question{font-size:16px}}
+</style>
+</head>
+<body>
+<h1>Revue humaine — séparation sol / plinthe V3</h1>
+<p class="note">Les candidats sont AUTOMATIQUES et NON VALIDÉS tant qu'un humain ne les a pas jugés.
+Un contour accepté est un « human-reviewed product contour », pas une vérité terrain au pixel près.
+Accepter un candidat ne change JAMAIS la politique automatique (limite de 3 % inchangée).</p>
+<div class="onglets" role="tablist" id="onglets"></div>
+<section class="carte" aria-live="polite">
+  <p class="question" id="question"></p>
+  <dl id="infos"></dl>
+</section>
+<div class="vues">
+  <label>Gauche <select id="gauche" aria-label="Vue de gauche"></select></label>
+  <label>Droite <select id="droite" aria-label="Vue de droite"></select></label>
+  <input id="curseur" type="range" min="0" max="100" value="50" aria-label="Curseur de comparaison">
+  <button id="bascule" type="button">Basculer</button>
+</div>
+<div class="stage" id="stage"><img id="bas" alt=""><img id="haut" alt=""><canvas id="dessin"></canvas></div>
+<div class="outils" id="outils">
+  <span>Correction : touchez la photo pour tracer la zone de PLINTHE à retirer du sol (coordonnées source).</span>
+  <button id="nouveau" type="button">Nouveau polygone</button>
+  <button id="annulerPoint" type="button">Annuler le point</button>
+  <button id="effacer" type="button">Effacer</button>
+  <button id="validerCorrection" type="button">Valider la correction</button>
+  <button id="abandonner" type="button">Abandonner</button>
+</div>
+<div class="actions">
+  <button id="accepter" type="button">Accepter</button>
+  <button id="refuser" type="button">Refuser</button>
+  <button id="corriger" type="button">Corriger</button>
+</div>
+<p id="statut"></p>
+<label class="champ">Relecteur (identité non connue de l'outil : « human-review » par défaut)
+  <input type="text" id="relecteur" placeholder="human-review"></label>
+<label class="champ">Notes (facultatif)<textarea id="notes"></textarea></label>
+<div class="fichiers">
+  <button id="exporter" type="button">Exporter les décisions (JSON)</button>
+  <label>Importer <input type="file" id="importer" accept="application/json,.json"></label>
+  <span id="infoFichier"></span>
+</div>
+<script>
+"use strict";
+const SCENES = /*SCENES*/[];
+const FORMAT = "ppai-skirting-human-review/2";
+const CLE = "ppai-skirting-v3-human-review-v2", CLE_RELECTEUR = "ppai-skirting-v3-reviewer";
+const VUES = {source: "Source", current: "Courant / V2", candidate: "Candidat V3",
+  "parquet-current": "Parquet courant", "parquet-candidate": "Parquet candidat V3"};
+const STATUT = {"SKIRTING_CONFIDENT": "human-reviewed-positive",
+  "SKIRTING_ALREADY_CORRECT": "human-reviewed-already-correct",
+  "SKIRTING_REVIEW_RECOMMENDED": "human-reviewed-skirting-contour"};
+const $ = id => document.getElementById(id);
+let index = 0, correction = null;  // correction : {polygones:[[x,y]...][]} en cours
+
+function lire() { try {
+ const stored=JSON.parse(localStorage.getItem(CLE)||'{}'), valid={};
+ for(const [id,d] of Object.entries(stored)) {
+  const s=SCENES.find(s=>s.sceneId===id);
+  if(s && ['photoHash','baselineMaskHash','skirtingConfigHash','algorithmVersion','candidateVersion'].every(k=>d[k]===s[k]) && (d.scope!=='test-only'||new URLSearchParams(location.search).has('testOnly'))) valid[id]=d;
+ }
+ return valid;
+} catch {return {}} }
+function ecrire(d) { try { localStorage.setItem(CLE, JSON.stringify(d)); } catch {} }
+function trie(v) {
+  if (Array.isArray(v)) return v.map(trie);
+  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map(k => [k, trie(v[k])]));
+  return v;
+}
+/* Export déterministe : clés triées, indentation 2, fin de ligne. Même règle côté Python. */
+function texteExport(decisions) {
+  return JSON.stringify(trie({format: FORMAT, decisions}), null, 2) + "\n";
+}
+async function hashGeometry(geometry) {
+ const bytes=new TextEncoder().encode(JSON.stringify(trie(geometry)));
+ return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(v=>v.toString(16).padStart(2,'0')).join('');
+}
+function checkGeometry(geometry,s) {
+ if(!Array.isArray(geometry)) throw Error('géométrie invalide');
+ for(const polygon of geometry) {
+  const rings=Array.isArray(polygon)?[polygon]:[polygon.outer,...(polygon.holes||[])];
+  for(const ring of rings) {
+   if(!Array.isArray(ring)||ring.length<3) throw Error('polygone invalide');
+   if(ring.some(p=>!Array.isArray(p)||p.length!==2||p.some(v=>typeof v!=='number'||!Number.isFinite(v))||p[0]<0||p[1]<0||p[0]>s.sourceResolution.width||p[1]>s.sourceResolution.height)) throw Error('coordonnées hors source');
+   const area=ring.reduce((sum,p,i)=>{const q=ring[(i+1)%ring.length];return sum+p[0]*q[1]-q[0]*p[1]},0);
+   if(Math.abs(area)<1e-8) throw Error('polygone dégénéré');
+  }
+ }
+}
+const scene = () => SCENES[index];
+const relecteur = () => ($("relecteur").value.trim() || "human-review");
+
+function statutRevue(s, decision) {
+  if (decision === "rejected") return "human-reviewed-rejected";
+  if (decision === "corrected") return "human-corrected";
+  return STATUT[s.automaticState] || "human-reviewed-positive";
+}
+async function decider(decision, geometrieCorrection = null) {
+  const s = scene(), d = lire();
+  d[s.sceneId] = {
+    scope: new URLSearchParams(location.search).has('testOnly') ? 'test-only' : 'human-review',
+    photoHash:s.photoHash, baselineMaskHash:s.baselineMaskHash, candidateHash:s.candidateHash, skirtingConfigHash:s.skirtingConfigHash,
+    candidateGeometryHash:s.candidateGeometryHash,
+    manualGeometryHash:geometrieCorrection ? await hashGeometry(geometrieCorrection) : null,
+    sceneId: s.sceneId, candidateVersion: s.candidateVersion, decision,
+    reviewStatus: statutRevue(s, decision), timestamp: new Date().toISOString(),
+    reviewer: relecteur(), sourceResolution: s.sourceResolution,
+    algorithmVersion: s.algorithmVersion, automaticState: s.automaticState,
+    automaticRisk: s.automaticRisk, automaticRemovedRatio: s.automaticRemovedRatio,
+    candidateGeometry: s.candidateGeometry, optionalCorrectionGeometry: geometrieCorrection,
+    notes: $("notes").value, kind: "human-reviewed product contour", groundTruth: false,
+  };
+  ecrire(d); afficher();
+}
+
+function onglets() {
+  const d = lire(), box = $("onglets"); box.textContent = "";
+  SCENES.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.role = "tab"; b.dataset.scene = s.sceneId;
+    b.setAttribute("aria-selected", String(i === index));
+    b.textContent = `${i + 1}. ${s.sceneId}`;
+    const dec = d[s.sceneId];
+    if (dec) { const g = document.createElement("span"); g.className = "badge " + dec.decision; g.textContent = dec.decision; b.append(g); }
+    b.onclick = () => { if (correction) return; index = i; afficher(); };
+    box.append(b);
+  });
+}
+function infos(s) {
+  const dl = $("infos"); dl.textContent = "";
+  const lignes = [["Statut automatique", s.automaticState], ["Raison", s.automaticReason],
+    ["Risque automatique", s.automaticRisk ?? "—"],
+    ["Sol retiré par le candidat", `${s.candidatePixels} px (${(100 * s.automaticRemovedRatio).toFixed(2)} % du sol)`],
+    ["Résolution source", `${s.sourceResolution.width} × ${s.sourceResolution.height}`],
+    ["Version", `${s.algorithmVersion} · ${s.candidateVersion}`]];
+  if (s.overlap) lignes.push(["Recouvrement (référence éditoriale)", `courant ${s.overlap.baseline} · candidat ${s.overlap.candidate}`]);
+  for (const [k, v] of lignes) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.textContent = String(v); dl.append(dt, dd); }
+}
+function vues() {
+  for (const id of ["gauche", "droite"]) {
+    const sel = $(id), avant = sel.value; sel.textContent = "";
+    for (const [k, v] of Object.entries(VUES)) if (scene().images[k]) sel.add(new Option(v, k));
+    sel.value = avant && scene().images[avant] ? avant : (id === "gauche" ? "current" : "candidate");
+  }
+}
+function majImages() {
+  const s = scene();
+  $("bas").src = s.images[$("gauche").value]; $("haut").src = s.images[$("droite").value];
+  $("haut").style.clipPath = `inset(0 0 0 ${$("curseur").value}%)`;
+}
+function dessiner() {
+  const c = $("dessin"), s = scene();
+  c.width = s.sourceResolution.width; c.height = s.sourceResolution.height;
+  const ctx = c.getContext("2d"); ctx.clearRect(0, 0, c.width, c.height);
+  const d = lire()[s.sceneId];
+  const polys = correction ? correction.polygones : (d && d.optionalCorrectionGeometry) || [];
+  ctx.lineWidth = Math.max(2, c.width / 500);
+  for (const p of polys) {
+    if (!p.length) continue;
+    ctx.beginPath(); p.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    if (p.length >= 3) ctx.closePath();
+    ctx.fillStyle = "rgba(240,163,58,.35)"; ctx.strokeStyle = "#f0a33a";
+    if (p.length >= 3) ctx.fill(); ctx.stroke();
+    for (const [x, y] of p) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y, ctx.lineWidth * 1.5, 0, 7); ctx.fill(); }
+  }
+}
+function statut() {
+  const d = lire()[scene().sceneId];
+  $("statut").textContent = d
+    ? `Décision enregistrée : ${d.decision} → ${d.reviewStatus} (${d.reviewer}, ${d.timestamp})`
+    : "Pas encore de décision : candidat skirting-v3-automatic-unvalidated";
+}
+function afficher() {
+  const s = scene();
+  $("question").textContent = s.question;
+  $("accepter").textContent = s.acceptLabel; $("refuser").textContent = s.rejectLabel;
+  const d = lire()[s.sceneId]; $("notes").value = d ? d.notes : "";
+  infos(s); vues(); majImages(); onglets(); dessiner(); statut();
+  $("outils").classList.toggle("visible", Boolean(correction));
+  $("dessin").classList.toggle("actif", Boolean(correction));
+}
+
+/* Coordonnées SOURCE : la position dans l'image affichée est ramenée à la
+   résolution d'origine (pas de coordonnées CSS stockées). */
+function versSource(ev) {
+  const r = $("dessin").getBoundingClientRect(), s = scene().sourceResolution;
+  const x = (ev.clientX - r.left) * s.width / r.width, y = (ev.clientY - r.top) * s.height / r.height;
+  return [Math.round(Math.min(Math.max(x, 0), s.width) * 10) / 10,
+          Math.round(Math.min(Math.max(y, 0), s.height) * 10) / 10];
+}
+$("dessin").addEventListener("pointerdown", ev => {
+  if (!correction) return; ev.preventDefault();
+  correction.polygones[correction.polygones.length - 1].push(versSource(ev)); dessiner();
+});
+$("corriger").onclick = () => { correction = {polygones: [[]]}; afficher(); };
+$("nouveau").onclick = () => { if (correction) { correction.polygones.push([]); dessiner(); } };
+$("annulerPoint").onclick = () => { if (correction) { correction.polygones[correction.polygones.length - 1].pop(); dessiner(); } };
+$("effacer").onclick = () => { if (correction) { correction.polygones = [[]]; dessiner(); } };
+$("abandonner").onclick = () => { correction = null; afficher(); };
+$("validerCorrection").onclick = () => {
+  const polys = (correction?.polygones || []).filter(p => p.length >= 3);
+  if (!polys.length) { $("statut").textContent = "Tracez au moins un polygone de 3 points."; return; }
+  correction = null; decider("corrected", polys);
+};
+$("accepter").onclick = () => { correction = null; decider("accepted"); };
+$("refuser").onclick = () => { correction = null; decider("rejected"); };
+for (const id of ["gauche", "droite", "curseur"]) $(id).addEventListener("input", majImages);
+$("bascule").onclick = () => { $("curseur").value = Number($("curseur").value) > 50 ? 0 : 100; majImages(); };
+$("relecteur").addEventListener("input", () => { try { localStorage.setItem(CLE_RELECTEUR, $("relecteur").value); } catch {} });
+$("exporter").onclick = () => {
+  const b = new Blob([texteExport(lire())], {type: "application/json"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(b);
+  a.download = "skirting-v3-human-review.json"; a.click(); URL.revokeObjectURL(a.href);
+  $("infoFichier").textContent = `Exporté : ${Object.keys(lire()).length} décision(s)`;
+};
+$("importer").addEventListener("change", async () => {
+  const f = $("importer").files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (data.format !== FORMAT) throw Error("format inattendu");
+    const d = {}, ids = new Map(SCENES.map(s => [s.sceneId, s]));
+    for (const [k, v] of Object.entries(data.decisions || {})) {
+      const s = ids.get(k);
+      if (!s || v.sceneId !== k) throw Error("scène inconnue : " + k);
+      if (v.sourceResolution.width !== s.sourceResolution.width || v.sourceResolution.height !== s.sourceResolution.height) throw Error("résolution différente : " + k);
+      if (!["accepted", "rejected", "corrected"].includes(v.decision)) throw Error("décision inconnue : " + k);
+      for(const field of ['photoHash','baselineMaskHash','skirtingConfigHash','algorithmVersion','candidateVersion']) if(v[field]!==s[field]) throw Error('empreinte/version différente : '+field);
+      checkGeometry(v.candidateGeometry,s);
+      if(v.decision==='corrected') {
+       checkGeometry(v.optionalCorrectionGeometry,s);
+       if(await hashGeometry(v.optionalCorrectionGeometry)!==v.manualGeometryHash) throw Error('empreinte correction différente');
+      } else if(v.candidateHash!==s.candidateHash || await hashGeometry(v.candidateGeometry)!==s.candidateGeometryHash) throw Error('candidat différent');
+      if(!['human-review','test-only'].includes(v.scope)) throw Error('scope invalide');
+      if(v.scope==='test-only' && !new URLSearchParams(location.search).has('testOnly')) throw Error('décision de test interdite ici');
+      d[k] = v;
+    }
+    ecrire(d); $("infoFichier").textContent = `Importé : ${Object.keys(d).length} décision(s)`; afficher();
+  } catch (e) { $("infoFichier").textContent = "Import refusé : " + e.message; }
+  $("importer").value = "";
+});
+try { $("relecteur").value = localStorage.getItem(CLE_RELECTEUR) || ""; } catch {}
+const q = new URLSearchParams(location.search).get("scene");
+if (q) index = Math.max(0, SCENES.findIndex(s => s.sceneId === q));
+afficher();
+window.__revue = {texteExport, lire, versSource, scenes: SCENES};
+</script>
+</body>
+</html>

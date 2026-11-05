@@ -43,7 +43,7 @@ in vec2 vFloorMeters;
 in vec3 vSourceProjection;
 uniform bool uMetric;
 uniform bool uHasLightLayer;
-${DIAGNOSTIC_RENDER ? 'uniform bool uDiagnosticUnlit; uniform bool uDiagnosticNeutral; uniform bool uDiagnosticForegroundOff;' : ''}
+${DIAGNOSTIC_RENDER ? 'uniform bool uDiagnosticFlat; uniform bool uDiagnosticUnlit; uniform bool uDiagnosticNeutral; uniform bool uDiagnosticForegroundOff;' : ''}
 uniform mat4 uSourceViewProj;
 uniform vec3 uFloorOrigin,uFloorAxisU,uFloorAxisV;
 
@@ -178,6 +178,13 @@ void main() {
   );
   vec2 uv = rotated / uTileMeters;
   vec2 uvDerivative = uv;
+  ${DIAGNOSTIC_RENDER ? `if(uDiagnosticFlat&&uMetric){
+    MetricBoard flatCell=metricBoard(uvDerivative*4.8);
+    // One SOURCE-pixel guide along the real metric cell edges, DEV only.
+    float aa=max(fwidth(flatCell.jointDistance),0.000001);
+    float guide=1.0-smoothstep(aa*0.25,aa*0.9,flatCell.jointDistance);
+    outColor=vec4(mix(vec3(0.74,0.71,0.65),vec3(0.27),guide),cover);return;
+  }` : ''}
   uv = physicalPatternUV(uv);
 
   // Rupture de périodicité, rangée par rangée.
@@ -236,7 +243,7 @@ void main() {
   if(uMetric){
     MetricBoard cell=metricBoard(uvDerivative*4.8);
     float footprint=max(length(dFdx(uvDerivative*4.8)),length(dFdy(uvDerivative*4.8)));
-    float seam=metricJointShade(cell.jointDistance,footprint,max(uJointWidth,uBoardGap));
+    float seam=metricJointShade(cell.jointDistance,footprint,max(uJointWidth,uBoardGap),max(fwidth(cell.jointDistance),0.0000001));
     albedo*=seam;
   }
   vec3 relief = textureGrad(uReliefMap, uvLu, dFdx(uvDerivative), dFdy(uvDerivative)).rgb;
@@ -439,6 +446,8 @@ export function createGlRenderer() {
 
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   const anisotropy = aniso ? Math.min(16, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+  const maxTextureSize=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const sampling={mipmaps:true,anisotropy};let materialSide=0;
 
   const uniforms = (program, names) => {
     const map = {};
@@ -448,7 +457,7 @@ export function createGlRenderer() {
     return map;
   };
   const u = uniforms(prog, [
-    'uDiagnosticUnlit', 'uDiagnosticNeutral', 'uDiagnosticForegroundOff', 'uMetric', 'uViewProj', 'uSourceViewProj', 'uFloorOrigin', 'uFloorAxisU', 'uFloorAxisV', 'uPatternType','uBoardWidth','uBoardLength','uBoardGap','uJointWidth','uFloorAngle','uChevronAngle','uPatternOffset','uVariationStrength','uSourceBoard', 'uQuad', 'uViewport', 'uInverse', 'uMeters', 'uOrigin', 'uRot', 'uTileMeters',
+    'uDiagnosticFlat', 'uDiagnosticUnlit', 'uDiagnosticNeutral', 'uDiagnosticForegroundOff', 'uMetric', 'uViewProj', 'uSourceViewProj', 'uFloorOrigin', 'uFloorAxisU', 'uFloorAxisV', 'uPatternType','uBoardWidth','uBoardLength','uBoardGap','uJointWidth','uFloorAngle','uChevronAngle','uPatternOffset','uVariationStrength','uSourceBoard', 'uQuad', 'uViewport', 'uInverse', 'uMeters', 'uOrigin', 'uRot', 'uTileMeters',
     'uRowsPerTile', 'uJitter',
     'uLabel', 'uLight', 'uStrength', 'uAmbient', 'uTint', 'uReliefGain', 'uGlossGain',
     'uGamma', 'uExposure', 'uMicro', 'uAlbedoMean', 'uSaturation', 'uShadowFloor', 'uRepeatVar',
@@ -498,9 +507,9 @@ export function createGlRenderer() {
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? (sampling.mipmaps?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR) : filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mips ? gl.LINEAR : filter);
-    if (mips && aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, anisotropy);
+    if (mips && aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, sampling.anisotropy);
     return { texture, unit, mips };
   };
 
@@ -539,6 +548,11 @@ export function createGlRenderer() {
     get geometryStats() { return { ...geometryStats }; },
     canvas,
     anisotropy,
+    get qualityInfo(){return {backend:'WebGL2',maxTextureSize,framebuffer:{...size,format:'RGBA8'},mipmaps:sampling.mipmaps,anisotropy:sampling.anisotropy,maxAnisotropy:anisotropy,textureSide:materialSide,mipLevels:materialSide?Math.floor(Math.log2(materialSide))+1:0,photoFilter:'NEAREST 1:1 source raster',materialFilter:sampling.mipmaps?'LINEAR_MIPMAP_LINEAR':'LINEAR'};},
+    setSampling(options={}){
+      sampling.mipmaps=options.mipmaps!==false;sampling.anisotropy=Math.max(1,Math.min(anisotropy,Number(options.anisotropy)||anisotropy));
+      for(const pair of gpuMatieres.values())for(const slot of[pair.albedo,pair.relief]){gl.activeTexture(gl.TEXTURE0+slot.unit);gl.bindTexture(gl.TEXTURE_2D,slot.texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,sampling.mipmaps?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,sampling.anisotropy);}
+    },
 
     resize(width, height) {
       if (size.width === width && size.height === height) return;
@@ -617,7 +631,7 @@ export function createGlRenderer() {
      * matières au plus (≈ 70 Mo de mémoire vidéo avec les mipmaps).
      */
     setMaterial(id, maps) {
-      if (currentMaterial === id) return;
+      materialSide=maps.albedo[0].size;if (currentMaterial === id) return;
       const uploadedAt=performance.now();
       let paire = gpuMatieres.get(id);
       if (paire) {
@@ -635,7 +649,7 @@ export function createGlRenderer() {
           albedo: makeTexture(tex.albedo.unit, { wrap: gl.REPEAT, mips: true }),
           relief: makeTexture(tex.relief.unit, { wrap: gl.REPEAT, mips: true }),
         };
-        const side = maps.albedo[0].size;
+        const side = maps.albedo[0].size;materialSide=side;
         upload(paire.albedo, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, side, side, maps.albedo[0].data);
         upload(paire.relief, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, side, side, maps.relief[0].data);
         gpuMatieres.set(id, paire);
@@ -654,7 +668,7 @@ export function createGlRenderer() {
      * Peint la scène : la photo, puis chaque zone de la plus lointaine à la
      * plus proche. Chaque zone n'écrit que ses propres pixels.
      */
-    draw({ scene, masks, surfaces, lightDir, shading }) {
+    draw({ scene, masks, surfaces, lightDir, shading,sourceSize=null }) {
       const { width, height } = size;
       gl.viewport(0, 0, width, height);
       gl.disable(gl.DEPTH_TEST);
@@ -699,7 +713,7 @@ export function createGlRenderer() {
         const rect = rectMatrix(box);
 
         const config = surface.config;
-        if(DIAGNOSTIC_RENDER){gl.uniform1i(u.uDiagnosticForegroundOff,config.diagnosticForegroundOff===true?1:0);gl.uniform1i(u.uDiagnosticUnlit,config.diagnosticUnlit===true?1:0);gl.uniform1i(u.uDiagnosticNeutral,config.diagnosticNeutral===true?1:0);}
+        if(DIAGNOSTIC_RENDER){gl.uniform1i(u.uDiagnosticFlat,config.diagnosticFlat===true?1:0);gl.uniform1i(u.uDiagnosticForegroundOff,config.diagnosticForegroundOff===true?1:0);gl.uniform1i(u.uDiagnosticUnlit,config.diagnosticUnlit===true?1:0);gl.uniform1i(u.uDiagnosticNeutral,config.diagnosticNeutral===true?1:0);}
         const angle = ((config.angle || 0) + zone.plane.rotationDeg) * (Math.PI / 180);
         const surf = surface.maps.surface;
         const light = tileLight(transform.jac, lightDir, angle);
@@ -773,7 +787,7 @@ export function createGlRenderer() {
         gl.activeTexture(gl.TEXTURE0+tex[slot].unit);gl.bindTexture(gl.TEXTURE_2D,tex[slot].texture);
         gl.uniform1i(uComposite[name],tex[slot].unit);
       }
-      gl.uniform2f(uComposite.uImageSize,width,height);
+      gl.uniform2f(uComposite.uImageSize,sourceSize?.width||width,sourceSize?.height||height);
       gl.uniform1f(uComposite.uTexel,1/Math.max(width,height));
       gl.uniform1f(uComposite.uFeatherPx,CONTACT_DEFAULTS.featherPx);
       gl.uniform1f(uComposite.uContactShadowStrength,CONTACT_DEFAULTS.strength);
