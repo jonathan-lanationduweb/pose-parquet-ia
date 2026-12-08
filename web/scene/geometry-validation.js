@@ -91,5 +91,5 @@ export function validateGeometry(camera,plane,scene,zone,limits=GEOMETRY_LIMITS)
  if(zone.plane.projection?.status==='APPROXIMATE')mark('camera_estimate_approximate');
  reasons.push(...failures,...degraded);
  const status=failures.length?'failed':degraded.length?'degraded':'reliable';
- return {status,decision:status==='failed'?'MANUAL_REQUIRED':status==='degraded'?'APPROXIMATE':'AUTO_RENDER',architecture,horizonErrorPx,cameraHeight,roomWidthMeters,depthMeters,dimensionsKind:'visible-floor-spans-not-room-measurements',projectedScale:{...samples,boardWidthMeters:.09,score},floorCoverage,coverageDomain:'convex-visible-floor-envelope-minus-foreground',absoluteScaleMeasured:false,reasons};
+ return {status,failures:[...failures],decision:status==='failed'?'MANUAL_REQUIRED':status==='degraded'?'APPROXIMATE':'AUTO_RENDER',architecture,horizonErrorPx,cameraHeight,roomWidthMeters,depthMeters,dimensionsKind:'visible-floor-spans-not-room-measurements',projectedScale:{...samples,boardWidthMeters:.09,score},floorCoverage,coverageDomain:'convex-visible-floor-envelope-minus-foreground',absoluteScaleMeasured:false,reasons};
 }

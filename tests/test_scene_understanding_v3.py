@@ -245,7 +245,7 @@ def test_progressive_http_contract_runs_one_inference_and_reuses_geometry(monkey
             assert client.get("/v1/analyze-room/refinements/" + token).status_code == 404
 
 
-def test_rejected_photo_never_runs_segmentation(monkeypatch):
+def test_regular_api_rejected_photo_never_runs_segmentation(monkeypatch):
     import cv2
 
     from app.core.config import get_settings
@@ -264,7 +264,7 @@ def test_rejected_photo_never_runs_segmentation(monkeypatch):
 
     monkeypatch.setattr(pipeline, "_segmentation_experimentale", forbidden)
     encoded = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))[1].tobytes()
-    result = pipeline.analyse_room(encoded, fast_preview=True, progressive=True)
+    result = pipeline.analyse_room(encoded)
     assert result.result.status.value == "rejected"
     assert result.result.experimental is None
 

@@ -54,6 +54,8 @@ import {
   createMaterial, materialMaps, enCache, warmMaterial, quandCartesPretes, materialMapsAsync, fabricationAsynchrone,
 } from '../scene/material.js';
 import { releve } from '../utils/perf.js';
+import { acquiredIndexPath, acquiredEntries } from '../scene/material-assets.js';
+import { devDiagnosticsAllowed } from '../scene/dev-flags.js';
 
 /** Version du contrat local. */
 export const API_VERSION = 1;
@@ -88,6 +90,15 @@ async function loadExactMaterials(base) {
     if (!r.ok) return { materials: [], produits: [] };
     const index = await r.json();
     const entrees = Object.entries(index.materials || {}).filter(([, e]) => ['exact','photo-derived'].includes(e.materialFidelity) && e.definition);
+    /* Material Data Acquisition V1 : matières acquises et revues, chargées APRÈS les anciennes
+       (elles les remplacent pour le même produit) et SEULEMENT avec ?materialassets=1. */
+    const acqPath = acquiredIndexPath();
+    if (acqPath) {
+      try {
+        const ra = await fetch(`${base}${acqPath}`, { cache: 'no-cache' });
+        if (ra.ok) entrees.push(...acquiredEntries(await ra.json()));
+      } catch { /* index absent : anciennes matières seulement */ }
+    }
     const resultats = await Promise.all(entrees.map(async ([produit, e]) => {
       try {
         const def = await (await fetch(`${base}${e.definition}`, { cache: 'no-cache' })).json();
@@ -303,17 +314,17 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
     get ready() { return renderer.ready; },
     visitSnapshot() { return renderer.ready ? { scene: structuredClone(renderer.scene), floorFocus: floorViewportFocus(), masks: renderer.masks, size: renderer.size, canvas } : null; },
     diagnosticSnapshot(profile=null,angle=null) {
-      if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1'||!renderer.ready)return null;
+      if(!devDiagnosticsAllowed()||!renderer.ready)return null;
       return {scene:structuredClone(renderer.scene),masks:renderer.masks,size:renderer.size,photo:renderer.photo,canvas,config:diagnosticConfig(profile,angle)};
     },
-    diagnosticPlacementFrame(profile=null,angle=null){if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1')return Promise.resolve(null);return enFile(async()=>{const target=document.createElement('canvas'),conf={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true};await renderer.preparer(conf);return renderer.paint(target,conf)?target:null;});},
+    diagnosticPlacementFrame(profile=null,angle=null){if(!devDiagnosticsAllowed())return Promise.resolve(null);return enFile(async()=>{const target=document.createElement('canvas'),conf={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true};await renderer.preparer(conf);return renderer.paint(target,conf)?target:null;});},
     diagnosticForegroundOverlayFrame() {
-      if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1'||!renderer.ready)return null;
+      if(!devDiagnosticsAllowed()||!renderer.ready)return null;
       return foregroundOverlay({scene:renderer.scene,size:renderer.size,photo:renderer.photo});
     },
 
     diagnosticCompositeFrame(mode=0,profile=null,angle=null) {
-      if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1'||!renderer.ready)return Promise.resolve(null);
+      if(!devDiagnosticsAllowed()||!renderer.ready)return Promise.resolve(null);
       return enFile(async()=>{
         const target=document.createElement('canvas');
         const diagnostic={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true,diagnosticCompositeMode:mode};
@@ -323,7 +334,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
     },
 
     diagnosticFlatFrame(profile=null,angle=null) {
-      if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1')return Promise.resolve(null);
+      if(!devDiagnosticsAllowed())return Promise.resolve(null);
       return enFile(async()=>{
         const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true,diagnosticFlat:true,diagnosticUnlit:true};
         await renderer.preparer(diagnostic);
@@ -331,7 +342,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
       });
     },
     diagnosticUnlitFrame(profile=null,angle=null) {
-      if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1')return Promise.resolve(null);
+      if(!devDiagnosticsAllowed())return Promise.resolve(null);
       return enFile(async()=>{
         const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true,diagnosticUnlit:true};
         await renderer.preparer(diagnostic);
@@ -339,7 +350,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
       });
     },
     diagnosticForegroundFrame(profile=null,angle=null) {
-      if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1')return Promise.resolve(null);
+      if(!devDiagnosticsAllowed())return Promise.resolve(null);
       return enFile(async()=>{
         const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true,diagnosticForegroundOff:true};
         await renderer.preparer(diagnostic);
@@ -347,7 +358,7 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
       });
     },
     diagnosticNeutralFrame(profile=null,angle=null) {
-      if(typeof location==='undefined'||new URLSearchParams(location.search).get('dev')!=='1')return Promise.resolve(null);
+      if(!devDiagnosticsAllowed())return Promise.resolve(null);
       return enFile(async()=>{
         const target=document.createElement('canvas'),diagnostic={...diagnosticConfig(profile,angle),diagnosticPlacementPreview:true,diagnosticNeutral:true};
         await renderer.preparer(diagnostic);
@@ -467,9 +478,14 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
      * aucun sol trouvé, scène refusée, service muet. La perspective par
      * défaut est une hypothèse, et le parquet posé dessus le dira.
      */
-    openManualScene(imageUrl, width, height, id = 'photo') {
+    openManualScene(imageUrl, width, height, id = 'photo', { vierge = false } = {}) {
       return enFile(async () => {
         const scene = createBlankScene({ width, height, label: 'Ma pièce (sol tracé à la main)' });
+        /* A5 : `vierge` = aucune zone pré-remplie (photo refusée par le gate,
+           UNSUPPORTED) : seul ce que l'utilisateur trace recevra du parquet.
+           Un contour vide est refusé par le schéma : on garde un triangle
+           d'aire nulle dans le coin, invisible au rendu. */
+        if (vierge) scene.floorZones[0].mask = { polygon: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }], holes: [] };
         const prete = await loadImage(imageUrl);
         { const tS = performance.now(); ouvertures += 1; try { await renderer.setScene(scene, prete,{photoKey:`photo:${imageUrl}`}); } finally { ouvertures -= 1; } marquer('D.setScene', tS); }
         sceneId = id;
@@ -586,6 +602,23 @@ export async function createLocalRenderer({ base = '', prefer = 'auto' } = {}) {
       return true;
     },
 
+    /** Material Finish V1: raw product finish data ({finish, aspect}); optical response only. */
+    setProductFinish(data) {
+      const next = data ? { finish: data.finish ?? null, aspect: data.aspect ?? null } : null;
+      if (JSON.stringify(next) === JSON.stringify(config.productFinish || null)) return true;
+      config = { ...config, productFinish: next };
+      demandeRendu();
+      return true;
+    },
+    /** Material Assets V1: descriptor of the product's real material asset (see web/scene/material-assets.js). */
+    setMaterialAsset(asset) {
+      const key = asset ? `${asset.version}|${asset.productId}|${asset.hash}` : 'none';
+      const cur = config.materialAsset ? `${config.materialAsset.version}|${config.materialAsset.productId}|${config.materialAsset.hash}` : 'none';
+      if (key === cur) return true;
+      config = { ...config, materialAsset: asset || null };
+      demandeRendu();
+      return true;
+    },
     setScale(value) {
       if (!(Number.isFinite(value) && value >= 0.5 && value <= 2)) return false;
       config = { ...config, scale: value };

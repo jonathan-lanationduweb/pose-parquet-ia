@@ -77,6 +77,24 @@ RANSAC_ITERS = 600
 #: (0,85, ≈ 61°) est celle d'un 35 mm : presque personne ne photographie une
 #: pièce avec.
 FOCAL_PRIOR_RATIO = 0.70
+
+
+def focal_prior_px(width: int | float, height: int | float) -> float:
+    """Focale a priori en pixels, rapportée au GRAND côté de l'image.
+
+    Le champ d'un téléphone se définit sur le grand côté du capteur, qu'on
+    tienne l'appareil en paysage ou en portrait (même convention que
+    `focal_from_exif_35mm`). Rapporter l'a priori à la largeur d'une photo
+    portrait donnait 0,70 × petit côté ≈ 0,47 × grand côté, soit un
+    ultra grand-angle : la profondeur du sol était sous-estimée et les lames
+    s'étiraient vers la caméra (lames 1,5 à 2 fois trop larges).
+    `PPAI_FOCAL_PRIOR_LONG_SIDE_V1=0` rétablit l'ancien calcul (largeur).
+    """
+    import os
+
+    if os.environ.get("PPAI_FOCAL_PRIOR_LONG_SIDE_V1", "1").strip() == "0":
+        return FOCAL_PRIOR_RATIO * float(width)
+    return FOCAL_PRIOR_RATIO * float(max(width, height))
 #: Bornes de plausibilité d'une focale mesurée, en fraction de la largeur :
 #: de l'ultra grand-angle (0,30 ≈ 118°) au téléobjectif court (1,60 ≈ 35°).
 FOCAL_MIN_RATIO = 0.30

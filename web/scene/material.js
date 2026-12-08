@@ -25,6 +25,7 @@
 import { buildTexture, buildMips, etendreMips, TILE, TILE_METERS } from './texture.js';
 import { reliefFromAlbedo } from './relief.js';
 import { chrono, releve } from '../utils/perf.js';
+import { diagnosticParam } from './dev-flags.js';
 
 /** Rugosité de référence par finition : ce qui distingue mat, satiné, verni. */
 const FINISH = {
@@ -109,8 +110,8 @@ const NIVEAUX = 5;
 export const textureResolution = (config = {}) => {
   let requested = config.textureSize;
   if (!requested && typeof window !== 'undefined') {
-    const search = new URLSearchParams(window.location.search);
-    if (search.get('dev') === '1') requested = Number(search.get('textureSize'));
+    const size = diagnosticParam('textureSize'); // dev=1 on a loopback host only (dev-flags.js)
+    if (size !== null) requested = Number(size);
   }
   return [512,768,1024,1280].includes(Number(requested)) ? Number(requested) : 1280;
 };

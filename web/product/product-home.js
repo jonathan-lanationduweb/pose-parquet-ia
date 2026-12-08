@@ -37,7 +37,7 @@ export function installProductHome(getConcept) {
   more.onclick=()=>toggle(actions.hidden);
   const fullscreen=document.getElementById('fsBtn');const fsLabel=document.createElement('span');fsLabel.className='photo-option-label';fsLabel.textContent='Plein écran';fullscreen.appendChild(fsLabel);actions.appendChild(fullscreen);actions.appendChild(download);actions.appendChild(document.getElementById('zoombar'));
   const whole=document.createElement('button');whole.type='button';whole.textContent='Voir toute la pièce';whole.onclick=()=>{toggle(false);c.fitAll(true);};actions.appendChild(whole);
-  const adjust=document.createElement('button');adjust.type='button';adjust.textContent='Ajuster le sol';adjust.onclick=()=>{toggle(false);c.floorEditStart();};actions.appendChild(adjust);
+  const adjust=document.createElement('button');adjust.type='button';adjust.textContent='Corriger le sol';adjust.onclick=()=>{toggle(false);c.floorEditStart();};actions.appendChild(adjust);
   tools.append(more,actions);
   document.addEventListener('keydown',e=>{if(e.key==='Escape')toggle(false);});
   document.addEventListener('pointerdown',e=>{if(!tools.contains(e.target))toggle(false);});

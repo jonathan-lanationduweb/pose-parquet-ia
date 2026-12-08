@@ -1,5 +1,6 @@
 import { buildContactMaps, sampleLight } from './contact-compositor.js';
-const DIAGNOSTIC_RENDER = typeof location!=='undefined' && new URLSearchParams(location.search).get('dev')==='1';
+import { devDiagnosticsAllowed } from './dev-flags.js';
+const DIAGNOSTIC_RENDER = devDiagnosticsAllowed();
 import { metricJointShade, physicalPattern, patternUV, patternCellMeters } from './world-pattern.js';
 /**
  * Moteur de rendu — Canvas 2D et tableaux typés.

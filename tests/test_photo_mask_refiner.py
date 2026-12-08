@@ -35,3 +35,54 @@ def test_reconstructed_support_preserves_geometry_and_foreground():
     assert support[60,50] and blocked[60,50]
     assert not support[10,50] and not support[60,5]
     assert stats['recoveredSupportPixels']>0
+
+def test_local_envelope_keeps_open_floor_enclosed_by_merged_instance():
+    # Island + stools + chair merged into one instance: brown object parts look like the brown floor.
+    im=np.full((160,240,3),[150,100,60],np.uint8)
+    im[40:120,20:60]=[140,95,55];im[40:120,180:220]=[40,40,45];im[40:46,20:220]=[40,40,45]
+    objects=np.zeros((160,240),bool);objects[40:120,20:60]=True;objects[40:120,180:220]=True;objects[40:46,20:220]=True
+    default=refine_photo_mask(im,np.ones_like(objects),objects)
+    assert np.array_equal(default.visible_floor,refine_photo_mask(im,np.ones_like(objects),objects,convex_envelope=True).visible_floor)
+    local=refine_photo_mask(im,np.ones_like(objects),objects,convex_envelope=False)
+    assert local.visible_floor[100,120]
+    assert not local.visible_floor[80,200] and not local.visible_floor[43,120]
+
+def test_local_envelope_releases_only_floor_continuous_with_visible_floor():
+    from app.services.photo_mask_refiner import _continuous_release
+    rng=np.random.default_rng(0)
+    im=(np.full((120,240,3),150)+rng.integers(-3,4,(120,240,3))).astype(np.uint8)
+    floor=np.zeros((120,240),bool);floor[80:,:]=True
+    occ=np.zeros_like(floor)
+    proposal=np.zeros_like(floor)
+    proposal[50:80,10:70]=True                        # continues the floor: released
+    proposal[50:80,90:150]=True;im[50:80,90:150]=60   # ends on a contour (shelf front): kept
+    proposal[10:30,180:230]=True                      # isolated island: kept
+    released=_continuous_release(im,floor,proposal,occ,10)
+    assert released[60,40] and not released[60,120] and not released[20,200]
+
+def test_enclosed_floor_release_needs_model_floor_and_floor_colour():
+    # Enclosed Floor Release V1: an island of proposal that touches no visible floor.
+    from app.services.photo_mask_refiner import _enclosed_floor_release
+    rng=np.random.default_rng(1)
+    im=(np.full((200,300,3),[170,130,90])+rng.integers(-3,4,(200,300,3))).astype(np.uint8)
+    floor=np.zeros((200,300),bool);floor[150:,:]=True
+    model=np.zeros_like(floor)
+    proposal=np.zeros_like(floor)
+    proposal[20:60,20:80]=True;model[20:60,20:80]=True          # floor colour + model floor: released
+    proposal[20:60,120:180]=True;model[20:60,120:180]=True
+    im[20:60,120:180]=[90,90,160]                               # model says floor, colour differs: kept
+    proposal[20:60,220:280]=True                                # floor colour, model says object: kept
+    proposal[100:149,20:80]=True;model[100:149,20:80]=True      # touches visible floor: not decided here
+    proposal[80:84,140:144]=True;model[80:84,140:144]=True      # too small: kept
+    released=_enclosed_floor_release(im,floor,proposal,model)
+    assert released[40,50]
+    assert not released[40,150] and not released[40,250] and not released[120,50] and not released[82,142]
+
+def test_enclosed_floor_release_off_is_identical():
+    rng=np.random.default_rng(2)
+    im=(np.full((160,240,3),[150,100,60])+rng.integers(-3,4,(160,240,3))).astype(np.uint8)
+    objects=np.zeros((160,240),bool);objects[40:120,20:60]=True;objects[40:120,180:220]=True;objects[40:46,20:220]=True
+    dom=np.ones_like(objects)
+    a=refine_photo_mask(im,dom,objects,convex_envelope=False,junction_step=True)
+    b=refine_photo_mask(im,dom,objects,convex_envelope=False,junction_step=True,model_floor=None)
+    assert np.array_equal(a.visible_floor,b.visible_floor)

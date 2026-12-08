@@ -2,6 +2,30 @@
 import {projectionRuntime} from './metric-runtime.js';
 import {validateGeometry} from './geometry-validation.js';
 import {manualPlacement} from './auto-calibration.js';
+import {renderedFloorPlacement,describe,placementHash,invert3} from './placement-canonical.js';
+import {checkPlacementE2E} from './floor-projection.js';
+
+/** A confirmed manual camera/plane becomes the active canonical projective transform. */
+function activateManualCanonical(scene) {
+  const W=scene.image.width,H=scene.image.height;
+  const descriptions=scene.floorZones.map(z=>renderedFloorPlacement(z,W,H));
+  if(descriptions.some(p=>!p?.H_image_to_floor||!p.H_floor_to_image.every(Number.isFinite)))throw Error('Placement sauvegardé invalide.');
+  scene.floorZones.forEach((z,i)=>{
+    const p=descriptions[i];z.plane.canonicalH=[...p.H_floor_to_image];z.plane.canonicalSize=[W,H];
+    z.plane.e2e={canonicalPlacementHash:placementHash(p),overriddenBy:'manual-placement',tolerancePx:.05};
+  });
+  const p=descriptions[0],normalised=p.H_floor_to_image.map((v,i)=>i<3?v/W:i<6?v/H:v);
+  const confidence={projectiveConfidence:'LOW',architecturalAxisConfidence:'LOW',scaleConfidence:'LOW',boundaryConfidence:'LOW',cameraPhysicalConfidence:'LOW',orientationSuggestionConfidence:'LOW'};
+  scene.floorPlacement={...scene.floorPlacement,source:'MANUAL',status:'MANUAL_CONFIRMED',selectedPath:'MANUAL_CONFIRMED',
+    selectedPlacementSource:'MANUAL',selectedPlacementConfidence:confidence,...confidence,gateScaleConfidence:'LOW',
+    H_floor_to_image:normalised,H_image_to_floor:invert3(normalised),
+    dominantDirectionU:{x:p.floorAxisU[0]/W,y:p.floorAxisU[1]/H,w:p.floorAxisU[2]},
+    dominantDirectionV:{x:p.floorAxisV[0]/W,y:p.floorAxisV[1]/H,w:p.floorAxisV[2]},
+    horizonLine:p.horizonLine?[p.horizonLine[0]*W,p.horizonLine[1]*H,p.horizonLine[2]]:null,
+    provenance:{source:'manual-placement',metricAccuracyMeasured:false,manualAdjustment:structuredClone(scene.manualAdjustment)}};
+  checkPlacementE2E(scene);
+}
+
 export function initializePlacement(scene) {
   scene.placementResolved = scene.placementQuality?.state === 'PLACEMENT_HIGH_CONFIDENCE';
   if(scene.placementQuality)scene.placementQuality.placementResolved=scene.placementResolved;
@@ -14,7 +38,8 @@ export function enableAutomaticPreview(scene) {
   if(scene.placementResolved===true)return true;
   if(scene.geometryValidation?.status==='failed'||!scene.floorZones?.length)return false;
   const usable=scene.floorZones.every(z=>{
-    if(z.plane.projection?.status==='NEEDS_MANUAL_GEOMETRY')return false;
+    if(z.plane.projection?.status==='NEEDS_MANUAL_GEOMETRY'&&!z.projectiveOnly)return false;
+    if(z.projectiveOnly)return true; // Placement Engine V1: projective-only zone renders from its quad
     const runtime=projectionRuntime(z.plane,scene.image.width,scene.image.height);
     return runtime&&runtime.camera.floorHomography(runtime.floor)?.every(Number.isFinite);
   });
@@ -26,13 +51,31 @@ export function enableAutomaticPreview(scene) {
 export function capturePlacement(scene) {
   return structuredClone({camera:scene.camera,projections:scene.floorZones.map(z=>z.plane.projection),quality:scene.placementQuality,
     geometryValidation:scene.geometryValidation,zoneValidation:scene.floorZones.map(z=>z.geometryValidation),image:{width:scene.image.width,height:scene.image.height},placementResolved:scene.placementResolved===true,
-    placementScale:scene.placementScale||1,manualAdjustment:scene.manualAdjustment||null});
+    placementScale:scene.placementScale||1,manualAdjustment:scene.manualAdjustment||null,
+    floorPlacement:scene.floorPlacement||null,placementGate:scene.placementGate||null,
+    canonicalPlacements:scene.floorZones.map(z=>z.plane.canonicalH?describe(z.plane.canonicalH):null)});
 }
 export function restorePlacement(scene, saved) {
   if(!saved || saved.image.width!==scene.image.width || saved.image.height!==scene.image.height || saved.projections.length!==scene.floorZones.length)return false;
-  scene.camera=structuredClone(saved.camera);scene.floorZones.forEach((z,i)=>{z.plane.projection=structuredClone(saved.projections[i]);if(saved.zoneValidation)z.geometryValidation=structuredClone(saved.zoneValidation[i]);});if(saved.geometryValidation)scene.geometryValidation=structuredClone(saved.geometryValidation);
+  scene.camera=structuredClone(saved.camera);scene.floorZones.forEach((z,i)=>{
+    z.plane.projection=structuredClone(saved.projections[i]);
+    // Never let a fresh scene's old canonical H override the restored projection.
+    delete z.plane.canonicalH;delete z.plane.canonicalSize;delete z.plane.e2e;
+    const restored=saved.canonicalPlacements?.[i];
+    if(restored?.H_floor_to_image){
+      const canonical=describe(restored.H_floor_to_image);
+      z.plane.canonicalH=[...canonical.H_floor_to_image];z.plane.canonicalSize=[scene.image.width,scene.image.height];
+      z.plane.e2e={canonicalPlacementHash:placementHash(canonical),tolerancePx:.05};
+    }
+    if(saved.zoneValidation)z.geometryValidation=structuredClone(saved.zoneValidation[i]);
+  });if(saved.geometryValidation)scene.geometryValidation=structuredClone(saved.geometryValidation);
+  if(saved.floorPlacement)scene.floorPlacement=structuredClone(saved.floorPlacement);
+  if(saved.placementGate)scene.placementGate=structuredClone(saved.placementGate);
   scene.placementQuality=structuredClone(saved.quality);scene.placementResolved=saved.placementResolved;
-  scene.placementScale=saved.placementScale;scene.manualAdjustment=structuredClone(saved.manualAdjustment);return true;
+  scene.placementScale=saved.placementScale;scene.manualAdjustment=structuredClone(saved.manualAdjustment);
+  if(scene.manualAdjustment?.edited)activateManualCanonical(scene);
+  else if(saved.canonicalPlacements)checkPlacementE2E(scene);
+  return true;
 }
 export function confirmPlacement(scene,{guides=null,edited=false,scale=1,provenance='user-visual-confirmation'}={}) {
   if(!(scale>=.65&&scale<=1.5))throw Error('Choisissez une taille entre les deux repères.');
@@ -45,10 +88,11 @@ export function confirmPlacement(scene,{guides=null,edited=false,scale=1,provena
   }
   if(next.geometryValidation?.status==='failed')throw Error('Ajustez encore les repères pour que la grille suive le sol.');
   if(!next.floorZones.every(z=>z.plane.projection?.cameraModel))throw Error('La grille n’est pas encore disponible.');
-  if(edited){scene.camera=next.camera;scene.floorZones.forEach((z,i)=>{z.plane.projection=next.floorZones[i].plane.projection;z.geometryValidation=next.floorZones[i].geometryValidation;});scene.geometryValidation=next.geometryValidation;scene.placementQuality=next.placementQuality;}
+  if(edited){scene.camera=next.camera;scene.floorZones.forEach((z,i)=>{z.plane.projection=next.floorZones[i].plane.projection;delete z.plane.canonicalH;delete z.plane.canonicalSize;z.geometryValidation=next.floorZones[i].geometryValidation;});scene.geometryValidation=next.geometryValidation;scene.placementQuality=next.placementQuality;}
   scene.placementScale=scale;scene.placementResolved=true;
   scene.manualAdjustment={version:'placement-assisted@3',guides:structuredClone(guides),edited,scale,provenance,confirmedAt:new Date().toISOString()};
   scene.placementQuality={...scene.placementQuality,placementResolved:true,resolvedBy:provenance,metricAccuracyMeasured:false};
+  if(edited)activateManualCanonical(scene);
   return scene;
 }
 export function placementGuides(scene) {

@@ -220,6 +220,29 @@ class OneFormerFloor:
             )
         return np.asarray(probabilite[0].cpu().numpy(), dtype=np.float32)
 
+    def classes_tuile(self, entree_rgb: np.ndarray) -> np.ndarray:
+        """Top1 ADE20K labels for an input already at the model size (Foreground Evidence V1).
+
+        Same compiled model and graph as `probabilite_sol`; only the argmax leaves (no scores).
+        """
+        from PIL import Image
+
+        torch = _torch()
+        processeur, modele, _ = self._charger()
+        entrees = processeur(
+            images=Image.fromarray(entree_rgb), task_inputs=["semantic"],
+            return_tensors="pt", do_resize=False,
+        )
+        entrees = {key: value.to(modele.device) for key, value in entrees.items()}
+        with _VERROU_MODELE, torch.inference_mode():
+            if hasattr(modele, "select_shape"):
+                modele.select_shape(entree_rgb.shape[:2])
+            sorties = modele(**entrees)
+            if hasattr(sorties, "semantic_labels"):
+                return np.asarray(sorties.semantic_labels[0], dtype=np.int32)
+            cartes = semantic_labels_chunked(sorties, entree_rgb.shape[:2])
+        return np.asarray(cartes[0].cpu().numpy(), dtype=np.int32)
+
     def segment(self, image_rgb: np.ndarray) -> FloorSegmentationResult:
         from PIL import Image
 

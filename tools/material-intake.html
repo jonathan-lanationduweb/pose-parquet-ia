@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Intake matière</title>
+<style>
+:root{--bg:#f4f2ee;--panel:#fff;--ink:#1d1d1b;--muted:#6b6862;--line:#dedad3;--accent:#2f6f5e;--warn:#9a5b0f;--bad:#a23b2a}
+@media (prefers-color-scheme:dark){:root{--bg:#151514;--panel:#1f1f1d;--ink:#ecebe7;--muted:#a19e97;--line:#34332f;--accent:#7cc4ad;--warn:#e0a650;--bad:#e58a76}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+.app{display:grid;grid-template-columns:300px minmax(0,1fr) 340px;gap:12px;padding:12px;min-height:100vh}
+@media (max-width:1100px){.app{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px}
+h1{font-size:17px;margin:0 0 8px}h2{font-size:13px;margin:0 0 8px;text-transform:none;color:var(--muted);font-weight:600}
+input,select,button,textarea{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 8px}
+button{cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button:disabled{opacity:.5;cursor:default}
+input[type=search],input[type=text],input[type=number],select,textarea{width:100%}
+.list{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.item{padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer}.item:hover,.item.on{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.item small{display:block;color:var(--muted)}.pilot{color:var(--accent);font-weight:600}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px}.kv dt{color:var(--muted)}.kv dd{margin:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}.row label{font-size:12px;color:var(--muted)}
+.tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.stage{position:relative;background:#111;border-radius:6px;overflow:hidden;user-select:none}
+.stage img{display:block;width:100%;height:auto}.stage svg{position:absolute;inset:0;width:100%;height:100%}
+.handle{fill:#fff;stroke:#2f6f5e;stroke-width:2;cursor:grab}.poly{fill:rgba(124,196,173,.15);stroke:#7cc4ad;stroke-width:2}
+.joint{stroke:#7cc4ad;stroke-width:3;cursor:ew-resize}.joint.weak{stroke:#e0a650;stroke-dasharray:6 4}
+.check{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)}.check:last-child{border:0}
+.badge{font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;color:#fff;flex:none}.PASS{background:#2f6f5e}.WARNING{background:#9a5b0f}.FAIL{background:#a23b2a}
+.msg{font-size:12px;color:var(--muted)}.err{color:var(--bad);white-space:pre-wrap;font-size:12px}
+.sources{display:flex;gap:6px;flex-wrap:wrap}.sources button{padding:4px 6px;font-size:12px}.sources button.on{outline:2px solid var(--accent)}
+.thumb{width:100%;max-height:180px;object-fit:cover;border-radius:6px;display:block;margin-bottom:8px}
+.out img{width:100%;border-radius:4px;margin-top:6px;image-rendering:auto}.out img.nn{image-rendering:pixelated}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+</style></head><body>
+<div class="app">
+<aside>
+ <div class="card"><h1>Intake matière</h1>
+  <input type="search" id="q" placeholder="Référence ou nom (ex. CHENF39031)" aria-label="Rechercher une référence">
+  <div class="list" id="list" style="margin-top:8px"></div>
+  <p class="note">Outil interne. Priorité technique uniquement (aucune donnée de ventes).</p></div>
+ <div class="card" id="productCard" hidden><h2>Produit</h2><img class="thumb" id="thumb" alt="Vignette catalogue"><dl class="kv" id="kv"></dl></div>
+ <div class="card" id="metaCard" hidden><h2>Métadonnées de la séance</h2>
+  <div class="row"><label style="flex:1">Largeur lame (mm)<input type="number" id="bw"></label><label style="flex:1">Longueur lame (mm)<input type="number" id="bl"></label></div>
+  <div class="row"><label style="flex:1">Photographe<input type="text" id="who"></label><label style="flex:1">Date<input type="text" id="when" placeholder="2026-11-15"></label></div>
+  <label style="font-size:12px;color:var(--muted)">Notes<textarea id="notes" rows="2"></textarea></label>
+  <div class="row"><button id="saveMeta">Enregistrer</button></div></div>
+</aside>
+<main>
+ <div class="card" id="uploadCard" hidden><h2>1. Déposer les photos originales</h2>
+  <div class="row"><input type="file" id="files" multiple accept="image/jpeg,image/png,image/tiff,image/webp">
+   <select id="ctype" aria-label="Type de prise"><option value="ALBEDO_REFERENCE">ALBEDO_REFERENCE (lumière diffuse)</option><option value="FINISH_REFERENCE">FINISH_REFERENCE (lumière rasante)</option><option value="CALIBRATION_REFERENCE">CALIBRATION_REFERENCE (charte / mètre)</option></select>
+   <select id="stype" aria-label="Origine"><option value="CONTROLLED_PHOTO">CONTROLLED_PHOTO (photo Premibel)</option><option value="MANUFACTURER">MANUFACTURER (fichier fabricant)</option><option value="LEGACY_PRODUCT_PHOTO">LEGACY_PRODUCT_PHOTO (ancienne photo)</option></select>
+   <button class="primary" id="upload">Importer</button></div>
+  <p class="note">Le fichier original est copié tel quel, en lecture seule, avec son empreinte SHA-256 (jamais dans Git). HEIC : choisir « Le plus compatible » (JPEG) sur l'iPhone.</p>
+  <div class="sources" id="sources"></div></div>
+ <div class="card" id="stageCard" hidden>
+  <div class="row tabs"><button id="tabFrame" class="on">2. Cadrage / perspective</button><button id="tabBoards">3. Lames</button></div>
+  <div id="framePane">
+   <p class="note">Placer les 4 coins sur le BOIS seul (sans mètre, charte, support) : début-gauche, début-droite, fin-droite, fin-gauche (« début → fin » = sens de la longueur des lames).</p>
+   <div class="stage" id="stage"><img id="raw" alt="Photo source"><svg id="svg"></svg></div>
+   <div class="row"><label>Lames entières dans le cadre <input type="number" id="nb" min="1" max="30" style="width:80px"></label><label>ou largeur visible (mm) <input type="number" id="wmm" style="width:100px"></label>
+    <label><input type="checkbox" id="full" checked> lames entières en longueur</label><button class="primary" id="doFrame">Redresser et contrôler</button></div></div>
+  <div id="boardsPane" hidden>
+   <p class="note">Cliquer pour ajouter un joint, glisser pour le déplacer, double-cliquer pour le supprimer. Orange pointillé = joint incertain : vérifier. Chaque bande doit être UNE lame.</p>
+   <div class="stage" id="stage2"><img id="rect" alt="Bois redressé"><svg id="svg2"></svg></div>
+   <div id="variants" class="row"></div>
+   <div class="row"><button class="primary" id="validate">Valider les lames (revue humaine)</button><span class="msg" id="boardStatus"></span></div></div>
+ </div>
+</main>
+<aside>
+ <div class="card" id="checksCard" hidden><h2>Contrôles qualité</h2><div id="checks"><p class="msg">Cadrer une photo pour lancer les contrôles.</p></div></div>
+ <div class="card" id="buildCard" hidden><h2>4. Générer l'asset</h2>
+  <div class="row"><label><input type="checkbox" id="acceptFail"> accepter les FAIL (justifier dans les notes)</label></div>
+  <div class="row"><button class="primary" id="build">Générer l'asset V1</button></div><div id="buildOut" class="msg"></div></div>
+ <div class="card" id="vizCard" hidden><h2>5. Tester dans le visualiseur</h2>
+  <div class="row"><button id="viz">test-salon : CURRENT vs NEW</button><a id="viewer" target="_blank" rel="noopener">Ouvrir le visualiseur</a></div>
+  <div id="vizOut" class="out msg"></div></div>
+ <div class="err" id="err"></div>
+</aside>
+</div>
+<script>
+const $=id=>document.getElementById(id);let pid=null,st=null,sid=null,quad=null,xs=[],weak=new Set(),excluded=new Set();
+const api=async(p,o={})=>{const r=await fetch(p,o);const j=await r.json().catch(()=>({error:r.statusText}));if(!r.ok||j.error){$('err').textContent=j.error||r.statusText;throw new Error(j.error);}$('err').textContent='';return j;};
+const esc=s=>String(s??'—').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function search(){const rows=await api('/api/products?q='+encodeURIComponent($('q').value));$('list').innerHTML=rows.map(r=>`<div class="item ${r.productId===pid?'on':''}" data-id="${r.productId}"><b>${esc(r.productId)}</b> ${r.status.startsWith('PILOT')?'<span class="pilot">pilote</span>':''}<small>${esc(r.name)} — ${esc(r.finish)} — ${esc(r.currentSourceKind)}</small></div>`).join('');
+ $('list').querySelectorAll('.item').forEach(e=>e.onclick=()=>openProduct(e.dataset.id));}
+$('q').oninput=()=>{clearTimeout(window._t);window._t=setTimeout(search,200);};
+async function openProduct(id){pid=id;st=await api('/api/status/'+id);['productCard','metaCard','uploadCard','checksCard','buildCard','vizCard'].forEach(x=>$(x).hidden=false);
+ const c=st.catalog,qr=st.queue||{};$('thumb').src='/api/thumb/'+id;
+ $('kv').innerHTML=[['Référence',id],['Nom',c.name],['Motif',c.pattern],['Lame',`${c.widthMm||'?'} × ${c.lengthMm||'?'} mm`],['Finition',`${c.finish||'?'} / ${c.aspect||'?'}`],['Matière actuelle',`${c.sourceKind} (${c.assetConfidence})`],['Famille générique',c.family],['Priorité technique',`${qr.technicalPriority||'?'} — ${qr.reason||''}`],['Statut file',qr.status]].map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
+ const m=st.metadata;$('bw').value=m.boardWidthMm||c.widthMm||'';$('bl').value=m.boardLengthMm||c.lengthMm||'';$('who').value=m.photographer||'';$('when').value=m.captureDate||'';$('notes').value=m.notes||'';
+ $('viewer').href=st.viewerUrl;renderSources();renderBuilt();search();}
+function renderSources(){const m=st.metadata;$('sources').innerHTML=m.sources.map(s=>`<button data-s="${s.sourceId}" class="${s.sourceId===sid?'on':''}">${esc(s.sourceFilename)} · ${s.width}×${s.height} · ${s.captureType.split('_')[0]} ${st.rawIntact[s.sourceId]?'':'⚠ modifié'}</button>`).join('')||'<span class="msg">Aucune photo importée.</span>';
+ $('sources').querySelectorAll('button').forEach(b=>b.onclick=()=>pick(b.dataset.s));if(!sid&&m.sources[0])pick(m.sources[0].sourceId);}
+$('saveMeta').onclick=async()=>{st.metadata=await api('/api/metadata/'+pid,{method:'POST',body:JSON.stringify({boardWidthMm:+$('bw').value||null,boardLengthMm:+$('bl').value||null,photographer:$('who').value||null,captureDate:$('when').value||null,notes:$('notes').value})});};
+$('upload').onclick=async()=>{for(const f of $('files').files){await api(`/api/upload/${pid}?name=${encodeURIComponent(f.name)}&type=${$('ctype').value}&source=${$('stype').value}`,{method:'POST',body:await f.arrayBuffer()});}$('files').value='';await openProduct(pid);};
+function pick(s){sid=s;const r=st.review.sources[s];$('stageCard').hidden=false;quad=r?r.quad.map(p=>[...p]):[[.08,.92],[.92,.92],[.92,.08],[.08,.08]];$('nb').value=r?.boards||'';$('wmm').value='';
+ $('raw').onload=drawQuad;$('raw').src=`/api/image/${pid}/${s}?max=1800&t=${Date.now()}`;renderChecks(r);if(r)loadBoards(r);tab('frame');renderSources();}
+function tab(t){$('framePane').hidden=t!=='frame';$('boardsPane').hidden=t!=='boards';$('tabFrame').classList.toggle('on',t==='frame');$('tabBoards').classList.toggle('on',t==='boards');}
+$('tabFrame').onclick=()=>tab('frame');$('tabBoards').onclick=()=>{if(st.review.sources[sid])tab('boards');};
+function drawQuad(){const W=$('raw').naturalWidth,H=$('raw').naturalHeight,svg=$('svg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);const r=Math.max(W,H)/90;
+ const names=['début-G','début-D','fin-D','fin-G'];svg.innerHTML=`<polygon class="poly" points="${quad.map(p=>`${p[0]*W},${p[1]*H}`).join(' ')}"/>`+quad.map((p,i)=>`<circle class="handle" data-i="${i}" cx="${p[0]*W}" cy="${p[1]*H}" r="${r}"/><text x="${p[0]*W+r*1.4}" y="${p[1]*H}" fill="#fff" font-size="${r*1.6}">${names[i]}</text>`).join('');
+ svg.querySelectorAll('.handle').forEach(h=>h.onpointerdown=e=>{e.preventDefault();const i=+h.dataset.i;const mv=ev=>{const b=svg.getBoundingClientRect();quad[i]=[Math.min(1,Math.max(0,(ev.clientX-b.left)/b.width)),Math.min(1,Math.max(0,(ev.clientY-b.top)/b.height))];drawQuad();};const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};addEventListener('pointermove',mv);addEventListener('pointerup',up);});}
+$('doFrame').onclick=async()=>{const r=await api(`/api/frame/${pid}/${sid}`,{method:'POST',body:JSON.stringify({quad:quad.map(p=>p.map(v=>+v.toFixed(4))),boards:+$('nb').value||null,widthMm:+$('wmm').value||null,fullLength:$('full').checked})});st.review.sources[sid]=r;renderChecks(r);loadBoards(r);tab('boards');};
+function renderChecks(r){if(!r){$('checks').innerHTML='<p class="msg">Cadrer la photo pour lancer les contrôles.</p>';return;}
+ const lab={truePixelsPerMm:'Vraie résolution (px/mm)',blur:'Netteté',exposure:'Exposition',illuminationGradient:'Éclairage uniforme',scaleConsistency:"Cohérence d'échelle",perspective:'Perspective',compression:'Fichier / compression'};
+ $('checks').innerHTML=Object.entries(r.checks).map(([k,c])=>`<div class="check"><span class="badge ${c.status}">${c.status}</span><div><b>${lab[k]||k}</b><div class="msg">${esc(c.message)}</div><div class="msg">${esc(JSON.stringify(c.value))}</div></div></div>`).join('')+`<div class="check"><span class="badge ${r.candidates.ambiguous?'WARNING':'PASS'}">${r.candidates.ambiguous?'WARNING':'PASS'}</span><div><b>Lames candidates</b><div class="msg">${esc(r.candidates.message)} (${r.candidates.boundaries.length-1} bandes)</div></div></div>`;}
+function loadBoards(r){xs=[...r.xs];weak=new Set(r.candidates.boundaries.filter(b=>!b.confident).map(b=>b.x));excluded=new Set(r.excluded||[]);$('boardStatus').textContent=r.boardStatus;$('rect').onload=drawBoards;$('rect').src=`/api/image/${pid}/${sid}?kind=rectified&max=2400&t=${Date.now()}`;}
+function drawBoards(){const r=st.review.sources[sid],W=r.rectified.width,H=r.rectified.height,svg=$('svg2');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('preserveAspectRatio','none');xs.sort((a,b)=>a-b);
+ svg.innerHTML=xs.map((x,i)=>`<line class="joint ${weak.has(x)?'weak':''}" data-i="${i}" x1="${x}" x2="${x}" y1="0" y2="${H}" stroke-width="${Math.max(2,W/250)}"/>`).join('');
+ svg.onclick=e=>{if(e.target.tagName==='line')return;const b=svg.getBoundingClientRect();xs.push(Math.round((e.clientX-b.left)/b.width*W));drawBoards();};
+ svg.querySelectorAll('line').forEach(l=>{const i=+l.dataset.i;l.ondblclick=e=>{e.stopPropagation();if(i>0&&i<xs.length-1){xs.splice(i,1);drawBoards();}};
+  l.onpointerdown=e=>{e.preventDefault();e.stopPropagation();if(i===0||i===xs.length-1)return;const mv=ev=>{const b=svg.getBoundingClientRect();weak.delete(xs[i]);xs[i]=Math.round(Math.min(W,Math.max(0,(ev.clientX-b.left)/b.width*W)));drawBoards();};const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};addEventListener('pointermove',mv);addEventListener('pointerup',up);};});
+ const ppm=r.truePxPerMm,bw=+$('bw').value||st.catalog.widthMm;
+ $('variants').innerHTML=xs.slice(0,-1).map((x,i)=>{const id=`${pid}-${sid}-v${String(i+1).padStart(2,'0')}`,w=xs[i+1]-x,mm=ppm?(w/ppm):null,ratio=mm&&bw?mm/bw:null;
+  return `<label class="msg" title="${id}"><input type="checkbox" data-v="${id}" ${excluded.has(id)?'':'checked'}> lame ${i+1} : ${w} px${mm?` ≈ ${mm.toFixed(0)} mm`:''}${ratio&&Math.abs(ratio-1)>.2?' ⚠ ≠ largeur catalogue':''}</label>`;}).join('');
+ $('variants').querySelectorAll('input').forEach(c=>c.onchange=()=>{c.checked?excluded.delete(c.dataset.v):excluded.add(c.dataset.v);});}
+$('validate').onclick=async()=>{const r=await api(`/api/boards/${pid}/${sid}`,{method:'POST',body:JSON.stringify({xs,excluded:[...excluded]})});st.review.sources[sid]=r;$('boardStatus').textContent=r.boardStatus;};
+function renderBuilt(){const b=st.built;$('buildOut').innerHTML=b?`<b>${esc(b.sourceKind)}</b> — confiance ${esc(b.assetConfidence)} — ${b.sourceTruePxPerMm} px/mm (${esc(b.sourcePpmClass)})<br>${b.realVariants} lames réelles, ${b.woodMeters} m de bois — ${esc(b.boardWidthCheck?.message)}<br>Atlas runtime ${b.runtime.width}×${b.runtime.height} (${(b.runtime.bytes/1024).toFixed(0)} Ko, ${b.runtime.ppm} px/mm) · mobile ${b.mobile.width}×${b.mobile.height} · master ${b.master.width}×${b.master.height}<br>Doublons : ${b.duplicates.length?esc(b.duplicates.map(d=>d.kind+' '+d.a+'~'+d.b).join(', ')):'aucun'}`:'Pas encore généré.';}
+$('build').onclick=async()=>{st.built=await api('/api/build/'+pid,{method:'POST',body:JSON.stringify({acceptFail:$('acceptFail').checked})});renderBuilt();};
+$('viz').onclick=async()=>{await api('/api/visualizer/'+pid,{method:'POST',body:'{}'});poll();};
+async function poll(){const s=(await api('/api/status/'+pid)).visualizerTest;if(!s)return;if(s.state==='running'){$('vizOut').textContent=`Rendu en cours (${s.step})… 1 à 4 min par rendu.`;setTimeout(poll,4000);return;}
+ if(s.state==='error'){$('vizOut').innerHTML=`<span class="err">${esc(s.error)}</span>`;return;}const r=s.result;
+ $('vizOut').innerHTML=`${r.identical?'Identique à CURRENT (aucune matière acquise chargée ?)':`${r.changedPct} % des pixels changés`} · albedo dessiné : ${esc(r.materialAsset?.albedo)} ${esc(r.materialAsset?.warning||'')} · erreurs : ${r.errors}<img alt="Image complète CURRENT | NEW" src="${r.images['full.jpg']}"><img alt="Premier plan 100 % CURRENT | NEW" src="${r.images['crop-100.jpg']}"><img class="nn" alt="Premier plan 200 % plus proche voisin" src="${r.images['crop-200nn.png']}">`;}
+search();
+</script></body></html>

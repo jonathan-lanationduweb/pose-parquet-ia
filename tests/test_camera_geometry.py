@@ -251,3 +251,22 @@ def test_camera_contract_keeps_exact_focal_and_crop_principal() -> None:
     encoded = camera.model_dump(by_alias=True, exclude_none=True)
     assert encoded["focalPx"] == 723.123
     assert encoded["principalPoint"] == {"x": .44, "y": .51}
+
+
+def test_photo_portrait_la_focale_a_priori_se_rapporte_au_grand_cote(monkeypatch) -> None:
+    """Photo verticale de téléphone : l'a priori suit le grand côté (comme
+    l'EXIF 35 mm), sinon la focale est celle d'un ultra grand-angle et les
+    lames s'étirent vers la caméra."""
+    from app.services.camera_geometry import focal_prior_px
+
+    pw, ph = 800, 1200
+    m = np.zeros((ph, pw), dtype=bool)
+    for y in range(820, ph):
+        t = (y - 500.0) / (ph - 500.0)
+        m[y, max(0, int(pw / 2 - 0.6 * pw * t)): min(pw, int(pw / 2 + 0.6 * pw * t))] = True
+    p = estimate_perspective(m)
+    assert p is not None and p.focal_source == "prior"
+    assert p.focal_px == pytest.approx(FOCAL_PRIOR_RATIO * ph, rel=1e-3)
+    assert focal_prior_px(W, H) == pytest.approx(FOCAL_PRIOR_RATIO * W)
+    monkeypatch.setenv("PPAI_FOCAL_PRIOR_LONG_SIDE_V1", "0")
+    assert focal_prior_px(pw, ph) == pytest.approx(FOCAL_PRIOR_RATIO * pw)

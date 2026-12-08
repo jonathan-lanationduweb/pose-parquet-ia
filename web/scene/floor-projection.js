@@ -1,3 +1,4 @@
+import { diagnosticParam } from './dev-flags.js';
 import {solvePlacement} from './placement-solver.js';
 import { projectionRuntime } from './metric-runtime.js';
 import { validateGeometry } from './geometry-validation.js';
@@ -8,7 +9,33 @@ import { FloorPlane } from './floor-plane.js';
  * Camera height is an explicit assumption, never a measured room dimension.
  */
 import { squareToQuad, invert, apply } from './perspective.js';
+import { canonicalFloorPlacement, renderedFloorPlacement, compareH, placementHash, E2E_TOLERANCE_PX } from './placement-canonical.js';
 export const GEOMETRY_VERSION = 'floor-projection-metric@1';
+/* Placement Engine V1: reasons that only say the PHYSICAL pinhole camera is uncertain. When the
+   analysis supplies a reliable projective FloorPlacement, these no longer block the render
+   (PHYSICAL_CAMERA_UNCERTAIN). Projective failures (scale jumps, explosion, floor not visible,
+   floor facing camera, coverage collapse) still block. */
+export const PHYSICAL_ONLY_REASONS = new Set(['architectural_directions_mismatch','horizon_reprojection_mismatch',
+ 'camera_height_implausible','visible_floor_width_implausible','camera_estimate_approximate','horizon_not_measured',
+ 'architecture_not_measured','placement_quality_low','camera-plane-disagreement','implausible-focal','implausible-horizon']);
+export const PROJECTIVE_CLASSES = new Set(['AUTO_HIGH','AUTO_MEDIUM','PROJECTIVE_ONLY']);
+/** Physical gate kept; its consequence changes only with a reliable projective placement. */
+export function applyProjectiveGate(scene){
+ const fp=scene.floorPlacement;if(!fp||!PROJECTIVE_CLASSES.has(fp.status)||!scene.geometryValidation)return scene;
+ let projective=false;
+ for(const zone of scene.floorZones){
+  const v=zone.geometryValidation;if(!v||v.status!=='failed')continue;
+  const blocking=(v.failures||[zone.plane.projection?.reason]).filter(Boolean).filter(r=>!PHYSICAL_ONLY_REASONS.has(r));
+  const reasons=v.reasons||[];
+  if(blocking.length)continue;
+  v.status='degraded';v.decision='PROJECTIVE_AUTO_RENDER';v.reasons=[...new Set([...reasons,'PHYSICAL_CAMERA_UNCERTAIN'])];
+  if(zone.plane.projection?.status==='NEEDS_MANUAL_GEOMETRY')zone.projectiveOnly=true;projective=true;
+ }
+ if(projective){const vs=scene.floorZones.map(z=>z.geometryValidation);
+  scene.geometryValidation={...scene.geometryValidation,status:vs.some(v=>v.status==='failed')?'failed':'degraded',reasons:[...new Set(vs.flatMap(v=>v.reasons||[]))],
+   decision:vs.some(v=>v.status==='failed')?'MANUAL_REQUIRED':'PROJECTIVE_AUTO_RENDER',cameraPhysics:'UNCERTAIN',placement:{status:fp.status,source:fp.source}};}
+ return scene;
+}
 const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
 const mul=(a,s)=>a.map(v=>v*s);
 const sub=(a,b)=>a.map((v,i)=>v-b[i]);
@@ -70,10 +97,48 @@ export function previousMetricFloor(plane,camera={},image={}) {
   metric, inverse, H:unitH, M:invert(unitH),samples,project,atPixel,widthAt};
 }
 const placementCache=new Map();
-export function metricFloor(plane,camera={},image={},polygon=[]){
+/** E2E invariant: the canonical placement must be EXACTLY the placement the renderer consumes. */
+export function checkPlacementE2E(scene){
+ const fp=scene.floorPlacement;if(!fp)return;
+ const zone=scene.floorZones[0],e2e=zone?.plane.e2e;
+ const gate={selectedPlacementSource:fp.selectedPlacementSource||(fp.source==='CURRENT'?'CURRENT':'PROJECTIVE'),selectedPlacementConfidence:fp.selectedPlacementConfidence||null,evidenceFamilyCount:fp.evidenceFamilyCount??fp.independentEvidenceCount??null,selectedPath:fp.selectedPath||null,fallbackReason:fp.fallbackReason||null,sceneDomain:fp.sceneDomain||null,
+  projectiveConfidence:fp.projectiveConfidence||fp.perspectiveConfidence||null,architecturalAxisConfidence:fp.architecturalAxisConfidence||null,
+  scaleConfidence:fp.gateScaleConfidence||fp.scaleConfidence||null,boundaryConfidence:fp.boundaryConfidence||fp.floorBoundaryConfidence||null,
+  orientationSuggestionConfidence:fp.orientationSuggestionConfidence||null,cameraPhysicalConfidence:fp.cameraPhysicalConfidence||null,
+  independentEvidenceCount:fp.independentEvidenceCount??null,evidenceContradiction:fp.evidenceContradiction??null,
+  canonicalPlacementHash:null,rendererPlacementHash:null,e2e:'LEGACY_CURRENT_PIPELINE'};
+ if(e2e&&zone.plane.canonicalH){
+  const rendered=renderedFloorPlacement(zone,scene.image.width,scene.image.height);
+  gate.canonicalPlacementHash=e2e.canonicalPlacementHash;gate.rendererPlacementHash=placementHash(rendered);
+  const evaluated=canonicalFloorPlacement(scene),delta=compareH(evaluated.H_floor_to_image,rendered.H_floor_to_image,scene.image.width);gate.maxReprojPx=delta.maxReprojPx;
+  const ok=gate.canonicalPlacementHash===gate.rendererPlacementHash&&Number.isFinite(delta.maxReprojPx)&&delta.maxReprojPx<=E2E_TOLERANCE_PX;gate.e2e=ok?'H_EVALUATED_EQUALS_H_RENDERED':'PLACEMENT_PIPELINE_MISMATCH';
+  if(!ok){const v=zone.geometryValidation||{};zone.geometryValidation={...v,status:'failed',reasons:[...new Set([...(v.reasons||[]),'PLACEMENT_PIPELINE_MISMATCH'])]};
+   scene.geometryValidation={...scene.geometryValidation,status:'failed',decision:'MANUAL_REQUIRED',reasons:[...new Set([...(scene.geometryValidation?.reasons||[]),'PLACEMENT_PIPELINE_MISMATCH'])]};}
+ }
+ scene.placementGate=gate;
+}
+/** The zone that carries the canonical FloorPlacement: the engine places the main floor plane only. */
+function canonicalZone(scene,zone){
+ if(!scene.floorPlacement?.H_floor_to_image||zone!==scene.floorZones[0])return null;
+ // Every path (NEW and CURRENT alike) renders the H that the engine evaluated: the legacy JS
+ // re-solve (vp-single candidates) or the browser auto-calibration would render an unevaluated H.
+ if(diagnosticParam('canonicalplacement')==='0')return null; // DEV comparison only (dev=1 on a loopback host, dev-flags.js)
+ return canonicalFloorPlacement(scene);
+}
+/** The renderer consumes this H directly; the pinhole decomposition only serves lighting/validation. */
+function bindCanonical(scene,zone,canonical){
+ const W=scene.image.width,Hh=scene.image.height;
+ zone.plane.canonicalH=[...canonical.H_floor_to_image];zone.plane.canonicalSize=[W,Hh];
+ const p=zone.plane.projection;let decomposition=null;
+ if(p?.metric){const Hm=p.metric.map((v,i)=>v);decomposition=compareH(canonical.H_floor_to_image,Hm,W).maxReprojPx;}
+ zone.plane.e2e={canonicalPlacementHash:placementHash(canonical),cameraDecompositionMaxPx:decomposition,
+  cameraDecompositionWithinTolerance:decomposition!=null&&decomposition<=1,tolerancePx:E2E_TOLERANCE_PX};
+}
+export function metricFloor(plane,camera={},image={},polygon=[],canonical=null){
  const old=previousMetricFloor(plane,camera,image);
- const query=typeof location!=='undefined'?new URLSearchParams(location.search):null;
- if(query?.get('dev')==='1'&&query.get('placement')==='previous')return old;
+ // Placement E2E V1: a canonical FloorPlacement is never re-solved here (its quad is derived from it).
+ if(canonical)return old;
+ if(diagnosticParam('placement')==='previous')return old; // DEV comparison only
  const key=JSON.stringify([plane.quad,plane.meters,camera,image.width,image.height,polygon.filter((_,i)=>i%Math.max(1,Math.ceil(polygon.length/24))===0)]);
  if(placementCache.has(key))return placementCache.get(key);
  const result=solvePlacement(plane,camera,image,old,polygon);
@@ -82,13 +147,14 @@ export function metricFloor(plane,camera={},image={},polygon=[]){
 }
 /** No pattern, material, screen crop or rotation can change this calibration. */
 export function installMetricProjection(scene) {
- const query=typeof location!=='undefined'?new URLSearchParams(location.search):null;
- // Metric projection is the product path. The historical renderer is an explicit DEV comparison only.
- const legacy=Boolean(query?.get('dev')==='1'&&query.get('renderer')==='legacy');
+ // Metric projection is the product path. The historical renderer is an explicit DEV comparison only (dev=1 on a loopback host).
+ const legacy=diagnosticParam('renderer')==='legacy';
  for(const z of scene.floorZones){
   if(legacy){z.plane.projection=null;continue;}
-  const {project,atPixel,widthAt,...serializable}=metricFloor(z.plane,scene.camera,scene.image,z.mask.polygon);
+  const canonical=canonicalZone(scene,z);
+  const {project,atPixel,widthAt,...serializable}=metricFloor(z.plane,scene.camera,scene.image,z.mask.polygon,canonical);
   z.plane.projection=serializable;
+  if(canonical)bindCanonical(scene,z,canonical);else{delete z.plane.canonicalH;delete z.plane.e2e;}
  }
  if(!legacy){
   for(const zone of scene.floorZones){
@@ -100,6 +166,8 @@ export function installMetricProjection(scene) {
   scene.geometryValidation={status:validations.some(v=>v.status==='failed')?'failed':validations.some(v=>v.status==='degraded')?'degraded':'reliable',zones:validations,reasons:[...new Set(validations.flatMap(v=>v.reasons))]};
  }
  if(scene.geometryValidation)scene.geometryValidation.decision=scene.geometryValidation.status==='failed'?'MANUAL_REQUIRED':scene.geometryValidation.status==='degraded'?'APPROXIMATE':'AUTO_RENDER';
+ if(!legacy)applyProjectiveGate(scene);
+ if(!legacy)checkPlacementE2E(scene);
  if(!legacy)scene.placementQuality={analysisComplete:true,calibratedProbability:false,assumedScale:true,boundaryImageAlignment:null,boundaryCheck:'inspect-source-boundary-overlay',floorCoverage:Math.min(...scene.floorZones.map(z=>z.geometryValidation.floorCoverage??0)),value:Math.min(...scene.floorZones.map(z=>z.plane.projection.placementQuality?.value??0)),zones:scene.floorZones.map(z=>z.plane.projection.placementQuality)};
  scene.geometryVersion=legacy?'legacy':GEOMETRY_VERSION;
  return scene;

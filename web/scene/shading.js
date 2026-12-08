@@ -80,6 +80,51 @@ const LIGHT_THRESHOLD = 0.10;
  *  et les reflets. */
 const MID_THRESHOLD = 0.05;
 const MID_MIN_AREA = 0.0015;
+/** Ombres ANCRÉES (A11, 25/11). Une tache sombre isolée au milieu du sol,
+ *  loin de tout objet et de tout mur, n'est pas une ombre de contact : c'est
+ *  l'ancien revêtement (cabochon noir d'un damier, tache, carreau foncé). La
+ *  revue l'a vue transparaître en losanges sombres dans le parquet. Une zone
+ *  d'ombre n'est gardée que si elle touche la bande de SHADOW_ANCHOR_BAND
+ *  (fraction de la largeur) autour d'un bord du sol — pied de chaise,
+ *  plinthe, meuble, tapis — ou si elle couvre plus de SHADOW_FREE_MIN_AREA de
+ *  l'image (grande ombre portée, déjà de la lumière basse fréquence). */
+const SHADOW_ANCHOR_BAND = 0.015;
+const SHADOW_FREE_MIN_AREA = 0.004;
+
+/**
+ * Retire, en place, les composantes de la carte d'ombre qui ne sont ni près
+ * d'un bord du sol ni assez grandes pour être une ombre portée.
+ * Les bords de l'image ne comptent pas comme des bords du sol.
+ */
+function ancrerOmbres(ombre, sol, width, height, bande) {
+  const horsSol = new Float32Array(width * height);
+  for (let i = 0; i < horsSol.length; i += 1) horsSol[i] = sol[i] ? 0 : 1;
+  const pres = filterChannel(horsSol, width, height, bande, 'max');
+  const vu = new Uint8Array(width * height);
+  const pile = new Int32Array(width * height);
+  const aireLibre = SHADOW_FREE_MIN_AREA * width * height;
+  for (let depart = 0; depart < ombre.length; depart += 1) {
+    if (vu[depart] || ombre[depart] <= 0) continue;
+    let haut = 0;
+    const membres = [];
+    let ancree = false;
+    pile[haut++] = depart;
+    vu[depart] = 1;
+    while (haut) {
+      const p = pile[--haut];
+      membres.push(p);
+      if (pres[p] > 0) ancree = true;
+      const x = p % width;
+      for (let v = 0; v < 4; v += 1) {
+        const q = v === 0 ? p - width : v === 1 ? p + width : v === 2 ? (x > 0 ? p - 1 : -1) : (x < width - 1 ? p + 1 : -1);
+        if (q < 0 || q >= ombre.length || vu[q] || ombre[q] <= 0) continue;
+        vu[q] = 1;
+        pile[haut++] = q;
+      }
+    }
+    if (!ancree && membres.length < aireLibre) for (const p of membres) ombre[p] = 0;
+  }
+}
 
 /**
  * Flou par boîte séparable, appliqué trois fois : très proche d'un gaussien.
@@ -474,6 +519,7 @@ export function buildResidualMaps(source, coverage, shading) {
 
   const rOuv = Math.max(2, Math.round((fullW * 0.004) / k));
   const ouvert = filterChannel(filterChannel(shadow, width, height, rOuv, 'min'), width, height, rOuv, 'max');
+  ancrerOmbres(ouvert, sol, width, height, Math.max(2, Math.round((fullW * SHADOW_ANCHOR_BAND) / k)));
   const shadowDoux = filterChannel(ouvert, width, height, Math.max(1, Math.round(rOuv / 2)), 'blur');
   // Hors du sol, aucune ombre : la carte ne doit pas déborder sur un mur.
   for (let i = 0; i < shadowDoux.length; i += 1) if (!sol[i]) shadowDoux[i] = 0;

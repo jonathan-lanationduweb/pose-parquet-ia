@@ -100,6 +100,37 @@ def polygons(mask: np.ndarray, *, kind: str, prefix: str) -> list[Occluder]:
     ]
 
 
+# Thick Object Floor Priority V1: objects that rest on the floor through a soft, shadowed base
+# (bed, sofa, armchair, cushion, pillow, pouf). Hard furniture (cabinets, appliances,
+# chairs, tables) keeps the label priority: its toe-kicks and legs are where the model
+# floor is least reliable. Rugs are excluded too: a rug lies flat and does not overflow onto
+# the floor, while the high-resolution floor mask often takes the rug border for floor
+# (measured on V3-18: parquet painted on the knitted border).
+SOFT_RESTING_CLASSES = (7, 23, 30, 39, 57, 97)
+
+
+def release_thick_conflicts(
+    semantic: np.ndarray, floor: np.ndarray, labels: np.ndarray, thick_only: bool = True
+) -> np.ndarray:
+    """Thick Object Floor Priority V1.
+
+    The label map is upsampled from the low inference resolution while the floor mask is
+    refined at high resolution. Where they disagree inside the THICK body of a soft resting
+    object (a disc of ~2 % of the short side fits in it), the refined floor wins; thin
+    branches keep the object label, and hard furniture is untouched.
+    """
+    radius = max(6, round(min(semantic.shape) / 100))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+    thick = cv2.morphologyEx(semantic.astype(np.uint8), cv2.MORPH_OPEN, kernel).astype(bool)
+    soft = np.isin(labels, SOFT_RESTING_CLASSES)
+    if not thick_only:
+        # Soft Object Band Release V1: the thin band under a sofa / armchair / pouf front (floor in
+        # shadow that the low-resolution label covers) is released too. Hard furniture and rugs are
+        # still never released; only refined floor can be uncovered downstream.
+        return semantic & ~(np.asarray(floor, bool) & soft)
+    return semantic & ~(np.asarray(floor, bool) & thick & soft)
+
+
 def interior_openings(floor: np.ndarray) -> np.ndarray:
     count, labels, stats, _ = cv2.connectedComponentsWithStats(
         (~floor.astype(bool)).astype(np.uint8), connectivity=4
@@ -119,6 +150,8 @@ def build_foreground(
     *,
     opening_polygons: list[list[Point]] | None = None,
     serialize: bool = True,
+    floor_priority: bool = False,
+    soft_bands: bool = False,
 ) -> ForegroundResult:
     started = time.perf_counter()
     shape = raw_floor.shape
@@ -127,6 +160,8 @@ def build_foreground(
         if labels.shape != shape:
             labels = cv2.resize(labels, (shape[1], shape[0]), interpolation=cv2.INTER_NEAREST)
         semantic = np.take(_CLASS_LOOKUP, labels.astype(np.int32, copy=False), mode="clip")
+    if floor_priority and labels is not None and semantic.any():
+        semantic = release_thick_conflicts(semantic, raw_floor, labels, thick_only=not soft_bands)
     # Openings are independent exclusions, even when their semantic class is unknown.
     if opening_polygons is None:
         holes = interior_openings(raw_floor)

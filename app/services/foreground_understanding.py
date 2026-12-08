@@ -30,6 +30,7 @@ def understand_foreground(
     image_rgb: np.ndarray,
     floor_domain: np.ndarray,
     coarse: np.ndarray,
+    reference_shape: tuple[int, int] | None = None,
 ) -> ForegroundUnderstanding:
     """Only reclassify a bounded edge band with decisive local colour evidence.
 
@@ -51,12 +52,14 @@ def understand_foreground(
     prior = coarse.astype(bool)
     domain = floor_domain.astype(bool)
     output = prior.copy()
-    radius = int(np.clip(round(max(prior.shape) / 90), 6, 18))
+    # `reference_shape`: a crop of a larger photo keeps the scales of the full photo.
+    ref = max(reference_shape or prior.shape)
+    radius = int(np.clip(round(ref / 90), 6, 18))
     inside = cv2.distanceTransform(prior.astype(np.uint8), cv2.DIST_L2, 5)
     outside = cv2.distanceTransform((~prior).astype(np.uint8), cv2.DIST_L2, 5)
     ridge = (
         (inside > 0)
-        & (inside <= max(3.1, min(5.5, max(prior.shape) / 220)))
+        & (inside <= max(3.1, min(5.5, ref / 220)))
         & (inside >= cv2.dilate(inside, np.ones((3, 3), np.uint8)) - 0.01)
     )
     thin_ms = (perf_counter() - started) * 1000

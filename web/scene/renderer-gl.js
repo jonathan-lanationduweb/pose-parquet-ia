@@ -1,4 +1,5 @@
 import { COMPOSITE_FRAGMENT, CONTACT_DEFAULTS } from './contact-compositor.js';
+import { devDiagnosticsAllowed } from './dev-flags.js';
 import { METRIC_VERTEX_GLSL, projectionRuntime, floorQuad } from './metric-runtime.js';
 import { physicalPattern, PHYSICAL_PATTERN_GLSL, METRIC_CELL_GLSL, METRIC_JOINT_GLSL } from './world-pattern.js';
 import { releve } from '../utils/perf.js';
@@ -33,7 +34,7 @@ import { zoneTransform, tileLight } from './geometry.js';
 import { albedoMeanLuma, exposureScale } from './shading.js';
 import { TILE_METERS, patternProfile, motifPeriode } from './texture.js';
 
-const DIAGNOSTIC_RENDER = typeof location!=='undefined' && new URLSearchParams(location.search).get('dev')==='1';
+const DIAGNOSTIC_RENDER = devDiagnosticsAllowed();
 const VERTEX = METRIC_VERTEX_GLSL;
 
 const FRAGMENT = `#version 300 es

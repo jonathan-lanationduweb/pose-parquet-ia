@@ -343,9 +343,20 @@ export function normalizeScene(raw) {
       midLight: num(light.midLight, 1.2),
       lightMax: num(light.lightMax, 1.4),
       lightLayer: light.lightLayer || null,
+      // Renderer realism V1 maps (analysis flag PPAI_RENDERER_REALISM_V1). Absent = historical path.
+      realismV1: light.realismV1 || null,
+      // Material Response V1 marker (analysis flag PPAI_MATERIAL_RESPONSE_V1). Absent = Realism V1 only.
+      materialResponseV1: light.materialResponseV1 || null,
     },
 
     warnings: Array.isArray(raw.warnings) ? raw.warnings.slice() : [],
+    // Placement Engine V1 (analysis flag PPAI_PLACEMENT_ENGINE_V1): normalised FloorPlacement.
+    // Absent = current behaviour. The renderer never knows which model produced it.
+    floorPlacement: raw.floorPlacement || null,
+    occlusionPolicy: raw.occlusionPolicy || null,
+    seedRecoveryPolicy: raw.seedRecoveryPolicy || null,
+    occlusionHaloPolicy: raw.occlusionHaloPolicy || null,
+    seedDecontaminationPolicy: raw.seedDecontaminationPolicy || null,
   });
 }
 

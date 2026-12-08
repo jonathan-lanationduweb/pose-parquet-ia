@@ -14,6 +14,7 @@ export function installPlacementControls(getConcept){
     #placementControlPanel [data-cancel]{border:0;padding:4px;background:transparent;min-height:38px}
     #placementControlPanel details{margin:6px 0}#placementControlPanel summary{cursor:pointer;padding:4px 0}#placementControlPanel input{width:100%;min-height:32px}
     #placementControlPanel [role=status]{font-size:12px;color:#655d50;min-height:16px}
+    /* A10 : en mobile la pastille d’état est à top:64px (visualizer.css) ; le bouton passe dessous. V4 : seulement avec le moteur V1 (flags OFF = base). */@media(max-width:700px){body.pp-placement-v1 #placementAdjust{top:102px}}
     @media(max-width:600px){#placementControlPanel{top:auto;bottom:12px;left:8px;right:8px;padding:10px;font-size:12px}#placementControlPanel h2{font-size:16px}#placementControlPanel p{margin:2px 0}}
   `;document.head.append(style);
   const button=document.createElement('button');button.id='placementAdjust';button.type='button';button.textContent='Ajuster la perspective';button.hidden=true;stage.append(button);
@@ -26,6 +27,8 @@ export function installPlacementControls(getConcept){
   const apply=panel.querySelector('[data-apply]'),cancel=panel.querySelector('[data-cancel]'),snapButton=panel.querySelector('[data-snap]'),status=panel.querySelector('[role=status]');
   let snapshot=null,previewSnapshot=null,options=null,edited=false,key=null,sourceGeneration=null,wasResolved=false,queued=0,suggestion=null,suppressed=null;
   const current=()=>snapshot&&key===c.adapter.placementKey&&sourceGeneration===c.state.photoGeneration;
+  // V3 (N2): after a new photo the engine may still hold the PREVIOUS photo's scene. Only a scene posed for the photo on screen can be adjusted.
+  const sceneOfShownPhoto=()=>c.state.source!=='uploaded'||Boolean(c.state.photoScene&&c.state.photoScene.posee&&!(c.state.photoScene.vierge&&!c.state.photoScene.traceAjoute));
   function close(){if(queued)cancelAnimationFrame(queued);queued=0;group.style.display='none';panel.hidden=true;snapshot=null;previewSnapshot=null;suggestion=null;svg.replaceChildren();}
   function sourcePoint(e){const box=svg.getBoundingClientRect();return {x:(e.clientX-box.left)/box.width,y:(e.clientY-box.top)/box.height};}
   function line(a,b,color,dash=''){
@@ -82,6 +85,7 @@ export function installPlacementControls(getConcept){
     group.dataset.lastGridMs=String(performance.now()-t);if(redraw)draw();
   }
   function open(){
+    if(!sceneOfShownPhoto())return false;
     if(c.adapter.scene!==c.room()?.id)return false;const next=c.adapter.placementSnapshot();if(!next?.scene.floorZones[0]?.plane.projection?.cameraModel)return false;
     if(snapshot&&key===c.adapter.placementKey)return true;
     close();snapshot=next;key=c.adapter.placementKey;sourceGeneration=c.state.photoGeneration;wasResolved=c.adapter.placementResolved;
@@ -109,10 +113,10 @@ export function installPlacementControls(getConcept){
     catch(error){if(current()){status.textContent=error.message;apply.disabled=false;}}
   };
   function update(){
-    if(snapshot&&!current())close();button.hidden=Boolean(snapshot)||!c.adapter.placementQuality||!c.state.source;
+    if(snapshot&&!current())close();button.hidden=Boolean(snapshot)||!c.adapter.placementQuality||!c.state.source||!sceneOfShownPhoto();
     // Adjustment is optional: only the explicit button opens the editor.
   }
-  window.addEventListener('placement-source-change',()=>close());
+  window.addEventListener('placement-source-change',()=>{close();suppressed=null;button.hidden=true;});
   window.addEventListener('placement-required',()=>update());window.addEventListener('resize',()=>{if(current())draw();});setInterval(update,800);update();
   if(c.DEV)window.__placementAssisted={open,close,get active(){return !!snapshot;},get guides(){return options?structuredClone(options):null;}};
 }

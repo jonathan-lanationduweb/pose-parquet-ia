@@ -34,11 +34,13 @@ from app.schemas.scene_data import (
 from app.services.boundary_refiner import BoundaryRefiner, guided_boundary_seed
 from app.services.camera_geometry import (
     FOCAL_PRIOR_RATIO,
+    focal_prior_px,
     CameraEstimate,
     estimate_camera,
     focal_from_exif_35mm,
 )
-from app.services.floor_segmentation import ADE20K_RUG, clean_mask
+from app.services.floor_segmentation import ADE20K_FLOOR, ADE20K_RUG, clean_mask
+from app.services.foreground import _CLASS_LOOKUP as _OBJ_LOOKUP
 from app.services.foreground import build_foreground, polygons
 from app.services.foreground_understanding import understand_foreground
 from app.services.lighting_layers import build_lighting_layers, encode_lighting_layers
@@ -67,6 +69,9 @@ REFERENCE_PLANK_M = 0.092
 DEPTH_OVER_WIDTH_MAX = 5.0
 #: Part de l'image sous laquelle on ne cherche pas de sol : il n'y en a pas.
 MIN_COVERAGE = 0.03
+#: Small Floor Proposal V1 (flag) : entre ce seuil et MIN_COVERAGE, le sol vu par le modèle est réel
+#: mais peu visible (sous un îlot, derrière un canapé) ; il est posé, toujours « à vérifier ».
+MIN_COVERAGE_PROPOSAL = 0.004
 
 #: Statuts de la scène expérimentale. Le front ne lit que ces trois mots.
 STATUS_AUTO = "auto_render"
@@ -393,6 +398,7 @@ def estimate_perspective(
     exif_focal_px: float | None = None,
     focal_ratio: float = FOCAL_RATIO,
     camera_height_m: float = CAMERA_HEIGHT_M,
+    small_floor: bool = False,
 ) -> PerspectiveEstimate | None:
     """Plan du sol : horizon, point de fuite, échelle — et ce que chacun vaut.
 
@@ -411,12 +417,14 @@ def estimate_perspective(
     ce qui garde les tests de géométrie synthétique valides.
     """
     hauteur, largeur = mask.shape[:2]
-    if mask.mean() < MIN_COVERAGE:
+    # Small Floor Proposal V1 : un sol peu visible garde sa perspective (l'horizon se lit dans les
+    # droites de la photo) ; la scène reste « à vérifier » (voir build_experimental_scene).
+    if mask.mean() < (MIN_COVERAGE_PROPOSAL if small_floor else MIN_COVERAGE):
         return None
     notes: list[str] = []
 
     colonnes = mask.any(axis=0)
-    if colonnes.sum() < largeur * 0.1:
+    if colonnes.sum() < largeur * (0.04 if small_floor else 0.1):
         return None
     # Première rangée de sol par colonne : le bord haut, c'est-à-dire le mur
     # du fond (ou ce qui en tient lieu).
@@ -482,7 +490,7 @@ def estimate_perspective(
     elif cam is not None and cam.focal_px is not None:
         f, focal_source, metric = float(cam.focal_px), "vanishing-points", "medium"
     else:
-        f, focal_source, metric = focal_ratio * largeur, "prior", "low"
+        f, focal_source, metric = focal_prior_px(largeur, hauteur) * (focal_ratio / FOCAL_RATIO), "prior", "low"
         notes.append("focale supposée, échelle métrique indicative")
 
     # --- Échelle : sténopé ---------------------------------------------------
@@ -638,7 +646,7 @@ def _normaliser(contour: np.ndarray, largeur: int, hauteur: int) -> list[Point]:
 
 
 def mask_zones(
-    mask: np.ndarray, *, epsilon_ratio: float = 0.0015, max_zones: int = 3
+    mask: np.ndarray, *, epsilon_ratio: float = 0.0015, max_zones: int = 3, min_area: float = .01
 ) -> list[tuple[list[Point], list[list[Point]]]]:
     """Composantes extérieures du sol, chacune avec ses trous.
 
@@ -650,7 +658,7 @@ def mask_zones(
     # SceneData fractions address image edges (x/width), not pixel centres.
     # Keep the existing component/zone limits without simplifying occupied cells.
     return [(outer,holes) for outer,holes,area in cell_polygons(mask)
-            if area >= mask.size * .01][:max_zones]
+            if area >= mask.size * min_area][:max_zones]
 
 
 def rug_occluders(
@@ -904,6 +912,54 @@ class ExperimentalScene:
     geometry: PerspectiveEstimate | None = None
 
 
+def _released_floor(
+    image_rgb: np.ndarray,
+    support: np.ndarray,
+    seeds: np.ndarray,
+    released: np.ndarray,
+    raffine: np.ndarray,
+    local_envelope: bool,
+    occupied: np.ndarray,
+    junction_step: bool = False,
+) -> tuple[np.ndarray, int]:
+    """Thick Object Floor Priority V1: refined floor uncovered by the released seeds.
+
+    Returns only pixels that are currently `occupied` (object) in the main pass.
+
+    The photo refiners are re-run on crops around the released pixels only (at the scales of
+    the full photo, so a crop behaves like the full photo locally); only pixels within reach
+    of a release and inside the refined floor mask can be returned.
+    """
+    shape = released.shape
+    radius = max(8, min(24, round(max(shape) / 64)))
+    margin = 4 * radius
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * margin + 1, 2 * margin + 1))
+    reach = cv2.dilate(released.astype(np.uint8), kernel) > 0
+    count, _labels, stats, _centroids = cv2.connectedComponentsWithStats(reach.astype(np.uint8), 8)
+    floor = np.asarray(raffine, bool)
+    uncovered = np.zeros(shape, bool)
+    windows = 0
+    height, width = shape
+    for index in range(1, count):
+        x, y, w, h = (int(v) for v in stats[index, :4])
+        x0, y0 = max(0, x - margin), max(0, y - margin)
+        x1, y1 = min(width, x + w + margin), min(height, y + h + margin)
+        window = (slice(y0, y1), slice(x0, x1))
+        domain = np.ascontiguousarray(support[window])
+        if not domain.any():
+            continue
+        crop = np.ascontiguousarray(image_rgb[window])
+        local_seeds = np.ascontiguousarray(seeds[window])
+        visible = refine_photo_mask(crop, domain, local_seeds, convex_envelope=not local_envelope,
+                                    reference_shape=shape, junction_step=junction_step).visible_floor
+        refined_seeds = local_seeds.copy()
+        refined_seeds[domain] = ~visible[domain]
+        objects = understand_foreground(crop, domain, refined_seeds, reference_shape=shape).mask
+        uncovered[window] |= domain & ~objects & reach[window] & floor[window]
+        windows += 1
+    return uncovered & np.asarray(occupied, bool), windows
+
+
 def build_experimental_scene(
     mask: np.ndarray,
     width: int,
@@ -917,6 +973,10 @@ def build_experimental_scene(
     floor_confidence: float | None = None,
     quality_pass: bool = True,
     stable_perspective: PerspectiveEstimate | None = None,
+    placement_v1: bool | None = None,
+    room_layouts: list[Any] | None = None,
+    object_votes: np.ndarray | None = None,
+    realism_v1: bool | None = None,
 ) -> ExperimentalScene:
     """Masque → scène expérimentale, statut et confiance.
 
@@ -966,8 +1026,15 @@ def build_experimental_scene(
     raffine = refine_mask(mask, image_rgb=image_rgb if quality_pass else None)
     measured["FloorMaskRefiner"] = round((time.perf_counter() - stage_start) * 1000, 3)
     stage_start = time.perf_counter()
-    if raffine.mean() < MIN_COVERAGE:
+    from app.core.config import get_settings as _sf_settings
+
+    small_floor = (bool(getattr(_sf_settings(), "small_floor_proposal_v1", False))
+                   and MIN_COVERAGE_PROPOSAL <= raffine.mean() < MIN_COVERAGE)
+    if raffine.mean() < MIN_COVERAGE and not small_floor:
         return ExperimentalScene(None, STATUS_NONE, None, {"method": None}, rug, provenance)
+    if small_floor:
+        provenance["smallFloorProposal"] = {"coverage": round(float(raffine.mean()), 4),
+                                            "minCoverage": MIN_COVERAGE}
 
     layout = estimate_room_layout(raffine, labels)
     measured["RoomLayoutEstimator"] = round((time.perf_counter() - stage_start) * 1000, 3)
@@ -977,40 +1044,183 @@ def build_experimental_scene(
         layout.support,
         image_rgb=image_rgb,
         exif_focal_px=focal_from_exif_35mm(exif_focal_35mm, width, height),
+        small_floor=small_floor,
     )
     measured["camera_geometry"] = round((time.perf_counter() - stage_start) * 1000, 3)
     stage_start = time.perf_counter()
     if persp is None:
         return ExperimentalScene(None, STATUS_NONE, None, {"method": None}, rug, provenance)
+    if placement_v1 is None:
+        from app.core.config import get_settings
 
-    zones = mask_zones(raffine)
+        placement_v1 = bool(getattr(get_settings(), "placement_engine_v1", False))
+    # Placement Engine V1: once per photo. Rebuilds reuse `stable_perspective` (no new analysis).
+    if placement_v1 and stable_perspective is None and image_rgb is not None:
+        from app.services.placement_engine import apply_to_perspective
+
+        exif_px = focal_from_exif_35mm(exif_focal_35mm, width, height)
+        persp = apply_to_perspective(
+            persp, image_rgb, layout.support, labels, layouts=room_layouts,
+            focal_prior=exif_px or focal_prior_px(width, height),
+            focal_prior_source="exif" if exif_px else "prior",
+        )
+        measured["placementEngineV1"] = round((time.perf_counter() - stage_start) * 1000, 3)
+        stage_start = time.perf_counter()
+
+    # Small Floor Proposal V1 : les petites zones de sol réel sont gardées (même seuil que l'entrée).
+    zones = mask_zones(raffine, min_area=MIN_COVERAGE_PROPOSAL / 2 if small_floor else .01)
     if not zones:
         return ExperimentalScene(None, STATUS_NONE, None, {"method": persp.method}, rug, provenance)
 
     measured["mask_zones"] = round((time.perf_counter() - stage_start) * 1000, 3)
     stage_start = time.perf_counter()
     confiance = scene_confidence(persp, raffine)
+    from app.core.config import get_settings as _fp_settings
+
+    floor_priority = bool(getattr(_fp_settings(), "thick_object_floor_priority_v1", False))
     foreground = build_foreground(labels, raffine, None, serialize=False)
+    # Thick Object Floor Priority V1 (flag): label seeds of thick soft objects (sofa, rug,
+    # ottoman...) that overflow onto the high-resolution floor are released. The main pass
+    # below is UNCHANGED (original seeds); a second pass with the released seeds runs only in
+    # windows around the released pixels, and only refined floor it uncovers there is added.
+    # So the release can uncover floor, never hide floor nor paint outside the floor mask,
+    # and costs nothing when the release is negligible (< 0.02 % of the photo).
+    released = np.zeros_like(foreground.refined)
+    candidate = None
+    if floor_priority:
+        soft_bands = bool(getattr(_fp_settings(), "soft_object_band_release_v1", False))
+        candidate = build_foreground(labels, raffine, None, serialize=False, floor_priority=True,
+                                     soft_bands=soft_bands)
+        released = foreground.refined & ~candidate.refined
+        if np.count_nonzero(released) < 0.0002 * released.size:
+            released[:] = False
     source_foreground = foreground.refined.copy()
     foreground_quality = None
     visible = layout.support & ~foreground.refined
     if quality_pass and image_rgb is not None:
-        refinement = refine_photo_mask(image_rgb, layout.support, foreground.refined)
+        from app.core.config import get_settings as _settings
+
+        local_envelope = bool(getattr(_settings(), "photo_refiner_local_envelope_v1", False))
+        junction_step = bool(getattr(_settings(), "photo_refiner_junction_step_v1", False))
+        enclosed = bool(getattr(_settings(), "enclosed_floor_release_v1", False))
+        model_floor = (labels == ADE20K_FLOOR
+                       if enclosed and labels is not None and labels.shape == layout.support.shape
+                       else None)
+        refinement = refine_photo_mask(image_rgb, layout.support, foreground.refined,
+                                       convex_envelope=not local_envelope,
+                                       junction_step=junction_step, model_floor=model_floor)
         visible = refinement.visible_floor
         provenance["foregroundRefinement"] = {
             "radiusPx": refinement.radius_px, "changedPixels": refinement.changed_pixels,
             "instancesRefined": refinement.instances_refined,
+            "localEnvelopeV1": local_envelope,
+            **({"junctionStepV1": True} if junction_step else {}),
+            **({"enclosedFloorReleaseV1": True} if model_floor is not None else {}),
             "inputResolution": [width, height], "newInference": False,
         }
     if quality_pass and image_rgb is not None:
         source_foreground[layout.support] = ~visible[layout.support]
+        from app.core.config import get_settings as _ml_settings
+
+        if (bool(getattr(_ml_settings(), "mislabeled_floor_release_v1", False))
+                and labels is not None and labels.shape == visible.shape):
+            from app.services.mislabeled_floor import release_mislabeled_floor
+
+            t_ml = time.perf_counter()
+            mislabeled, ml_report = release_mislabeled_floor(
+                image_rgb, layout.support, visible, labels)
+            source_foreground &= ~mislabeled
+            visible = visible | mislabeled
+            # Released floor may lie outside the support (recompressed copy): extend it, or
+            # the final `support & ~foreground` would clip it away again.
+            layout.support = layout.support | mislabeled
+            layout.envelope = (layout.envelope.astype(bool) | mislabeled).astype(layout.envelope.dtype)
+            provenance["mislabeledFloorRelease"] = {
+                "releasedPixels": int(mislabeled.sum()), "components": ml_report,
+                "ms": round((time.perf_counter() - t_ml) * 1000, 1),
+            }
+        if (bool(getattr(_ml_settings(), "edge_rug_release_v1", False))
+                and labels is not None and labels.shape == visible.shape):
+            from app.services.mislabeled_floor import release_edge_rug
+
+            edge_rug, er_report = release_edge_rug(layout.support, visible, labels)
+            source_foreground &= ~edge_rug
+            visible = visible | edge_rug
+            # Released floor may lie outside the support (recompressed copy): extend it, or
+            # the final `support & ~foreground` would clip it away again.
+            layout.support = layout.support | edge_rug
+            layout.envelope = (layout.envelope.astype(bool) | edge_rug).astype(layout.envelope.dtype)
+            provenance["edgeRugRelease"] = {"releasedPixels": int(edge_rug.sum()), "components": er_report}
+        if (bool(getattr(_ml_settings(), "shadowed_floor_release_v1", False))
+                and labels is not None and labels.shape == visible.shape):
+            from app.services.mislabeled_floor import release_shadowed_floor
+
+            shadowed, sh_report = release_shadowed_floor(image_rgb, layout.support, visible, labels)
+            source_foreground &= ~shadowed
+            visible = visible | shadowed
+            layout.support = layout.support | shadowed
+            layout.envelope = (layout.envelope.astype(bool) | shadowed).astype(layout.envelope.dtype)
+            provenance["shadowedFloorRelease"] = {"releasedPixels": int(shadowed.sum()), "components": sh_report}
         understanding = understand_foreground(image_rgb, layout.support, source_foreground)
         source_foreground = understanding.mask
+        if released.any() and candidate is not None:
+            t_fp = time.perf_counter()
+            uncovered, windows = _released_floor(image_rgb, layout.support, candidate.refined,
+                                                 released, raffine, local_envelope,
+                                                 source_foreground, junction_step)
+            source_foreground = source_foreground & ~uncovered
+            provenance["thickObjectFloorPriority"] = {
+                "releasedPixels": int(released.sum()),
+                "uncoveredPixels": int(uncovered.sum()),
+                "windows": windows,
+                "ms": round((time.perf_counter() - t_fp) * 1000, 1),
+            }
         visible = layout.support & ~source_foreground
         foreground_quality = understanding.report["foregroundQuality"]
+        # Foreground Evidence V1 (flag, via object_votes): object evidence of fine tiles that the
+        # floor post-processing discarded; localisation by the model, shape by the photo.
+        if object_votes is not None and object_votes.shape == source_foreground.shape:
+            from app.services.foreground_evidence import recover_foreground
+
+            semantic = (np.take(_OBJ_LOOKUP, labels.astype(np.int32), mode="clip")
+                        if labels is not None and labels.shape == source_foreground.shape
+                        else np.zeros_like(source_foreground))
+            added, ev_report = recover_foreground(
+                image_rgb, layout.support, semantic, source_foreground, object_votes)
+            source_foreground = source_foreground | added
+            visible = layout.support & ~source_foreground
+            provenance["foregroundEvidence"] = ev_report
+        if (bool(getattr(_ml_settings(), "floor_speck_release_v1", False))
+                and labels is not None and labels.shape == source_foreground.shape):
+            from app.services.mislabeled_floor import release_floor_specks
+
+            specks, sp_report = release_floor_specks(image_rgb, layout.support, source_foreground, labels)
+            source_foreground = source_foreground & ~specks
+            visible = layout.support & ~source_foreground
+            provenance["floorSpeckRelease"] = sp_report
         provenance["foregroundUnderstanding"] = understanding.report
         measured.update({"foregroundV5_" + key: value
                          for key, value in understanding.report["timingsMs"].items()})
+    # Floor Mask Coherence V1 (flag, signal only): semantic floor that is NOT painted,
+    # relative to the painted floor. Removes nothing, does not touch H nor the gate.
+    from app.services.floor_mask_coherence import coherence_enabled as _mc_enabled
+
+    if _mc_enabled():
+        from app.services.floor_mask_coherence import assess_floor_mask_coherence
+
+        # Raw model floor (top1 == ADE20K floor) when labels match; else the semantic mask.
+        if labels is not None and labels.shape == visible.shape:
+            _sem = np.asarray(labels) == 3
+        elif labels is not None:
+            _sem = cv2.resize((np.asarray(labels) == 3).astype(np.uint8),
+                              (visible.shape[1], visible.shape[0]),
+                              interpolation=cv2.INTER_NEAREST) > 0
+        else:
+            _sem = np.asarray(mask, dtype=bool)
+        if _sem.shape == visible.shape:
+            _mc = assess_floor_mask_coherence(_sem, visible)
+            provenance["floorMaskQuality"] = _mc
+            measured["floorMaskCoherence"] = _mc.get("elapsedMs", 0.0)
     # A single physical plane continues behind objects; precise visibility
     # lives in a separate matte, including unknown structural exclusions.
     rug_pixels = (labels == ADE20K_RUG) if labels is not None else np.zeros_like(visible)
@@ -1111,6 +1321,29 @@ def build_experimental_scene(
         ),
         warnings=warnings,
     )
+    if placement_v1 and persp.camera.get("floorPlacement"):
+        scene.floor_placement = persp.camera["floorPlacement"]
+        # Mask Quality Veto V1 (flag, presentation only): LOW mask coherence of THIS pass
+        # -> MANUAL_RECOMMENDED (proposal shown as a draft). Same rule on fast and quality passes;
+        # the fast scene (mask not refined, quality unverified) is never presented as AUTO.
+        from app.services.floor_mask_coherence import veto_enabled as _veto_enabled
+
+        if _veto_enabled():
+            from app.services.floor_mask_coherence import mask_quality_veto
+
+            scene.floor_placement, provenance["maskQualityVeto"] = mask_quality_veto(
+                scene.floor_placement, provenance.get("floorMaskQuality"),
+                verified_pass=quality_pass)
+    from app.core.config import get_settings as _settings
+
+    if _settings().fine_occlusion_v1:
+        scene.occlusion_policy = "fine-v1"
+    if _settings().foreground_seed_recovery_v1:
+        scene.seed_recovery_policy = "v1"
+    if _settings().occlusion_halo_v1:
+        scene.occlusion_halo_policy = "v1"
+    if _settings().seed_decontamination_v1:
+        scene.seed_decontamination_policy = "v1"
     if image_rgb is not None:
         lighting_started = time.perf_counter()
         lighting_mask = layout.envelope.astype(np.float32)
@@ -1120,6 +1353,34 @@ def build_experimental_scene(
         )
         scene.light.light_layer = encode_lighting_layers(layers, lighting_mask)
         measured["lightingLayerV4"] = round((time.perf_counter() - lighting_started) * 1000, 3)
+        if realism_v1 is None:
+            from app.core.config import get_settings
+
+            realism_v1 = bool(getattr(get_settings(), "renderer_realism_v1", False))
+        # Photometric maps: quality pass only (the scene the user keeps), once per photo.
+        if realism_v1 and quality_pass:
+            from app.core.config import get_settings
+            from app.services.realism_maps import (
+                compute_realism_maps,
+                encode_realism_maps,
+                material_response_marker,
+            )
+
+            realism_started = time.perf_counter()
+            try:
+                maps = compute_realism_maps(
+                    np.ascontiguousarray(image_rgb[:, :, ::-1]), layout.envelope, blocked,
+                    separation=bool(getattr(get_settings(), "specular_separation_v1", False)),
+                )
+                scene.light.realism_v1 = encode_realism_maps(maps)
+                if getattr(get_settings(), "material_response_v1", False):
+                    scene.light.material_response_v1 = material_response_marker(
+                        product_finish=bool(getattr(get_settings(), "material_finish_v1", False)),
+                        material_assets=bool(getattr(get_settings(), "material_assets_v1", False)))
+                provenance["rendererRealismV1"] = {"status": "computed", **maps.stats}
+            except ValueError as error:
+                provenance["rendererRealismV1"] = {"status": "skipped", "reason": str(error)}
+            measured["rendererRealismV1"] = round((time.perf_counter() - realism_started) * 1000, 3)
     provenance["perspective"] = persp.method
     provenance["focalSource"] = persp.focal_source
     perspective = {
@@ -1199,6 +1460,8 @@ def build_experimental_scene(
         gate.decision = "MANUAL_REQUIRED"
     status = {"AUTO_RENDER": STATUS_AUTO, "APPROXIMATE_RENDER": "approximate_render",
               "MANUAL_REQUIRED": STATUS_ADJUST, "FAILED_GRACEFULLY": STATUS_NONE}[gate.decision]
+    if small_floor and status != STATUS_NONE:
+        status = STATUS_ADJUST  # jamais automatique : le sol visible est trop petit pour être sûr
     raisons.extend(gate.reasons)
     provenance["sceneQuality"] = {"decision": gate.decision, **scene_quality}
     provenance["pass"] = "quality" if quality_pass else "fast"

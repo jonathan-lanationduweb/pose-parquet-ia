@@ -1,0 +1,5 @@
+# Isolated benchmark: never commit third-party code, weights or the venv
+.venv/
+src/
+ckpt/
+outputs/

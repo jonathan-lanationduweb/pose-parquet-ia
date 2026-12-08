@@ -123,18 +123,49 @@ def _segmentation_experimentale(
             # Un incident ici ne doit jamais faire perdre le sol déjà segmenté.
             try:
                 reglages = get_settings()
-                if (not getattr(reglages, "highres_boundary", False)
-                        or not hasattr(moteur, "probabilite_sol")):
+                if not getattr(reglages, "highres_boundary", False) or not hasattr(
+                    moteur, "probabilite_sol"
+                ):
                     return masque, {"status": "disabled"}
                 from app.services.floor_highres import raffiner_bord
 
-                r = raffiner_bord(rgb, masque, moteur.probabilite_sol,
-                                  echelle=getattr(reglages, "highres_boundary_scale", 2.0))
+                r = raffiner_bord(
+                    rgb,
+                    masque,
+                    moteur.probabilite_sol,
+                    echelle=getattr(reglages, "highres_boundary_scale", 2.0),
+                )
             except Exception:
                 log.exception("bord haute resolution indisponible")
                 return masque, {"status": "error"}
-            return r.masque, {"status": "applied", "scale": r.echelle, "tiles": r.tuiles,
-                              "changedPixels": r.changes, "ms": r.ms}
+            return r.masque, {
+                "status": "applied",
+                "scale": r.echelle,
+                "tiles": r.tuiles,
+                "changedPixels": r.changes,
+                "ms": r.ms,
+            }
+
+        def votes_objets(masque: Any) -> tuple[Any, dict[str, Any]]:
+            """Foreground Evidence V1 (flag): object votes of fine tiles, quality pass only."""
+            try:
+                reglages = get_settings()
+                if not getattr(reglages, "foreground_evidence_v1", False) or not hasattr(
+                    moteur, "classes_tuile"
+                ):
+                    return None, {"status": "disabled"}
+                from app.services.foreground_evidence import tiled_object_votes
+
+                votes, rapport = tiled_object_votes(
+                    rgb,
+                    masque,
+                    moteur.classes_tuile,
+                    scale=getattr(reglages, "foreground_evidence_scale", 1.0),
+                )
+            except Exception:
+                log.exception("evidence objet indisponible")
+                return None, {"status": "error"}
+            return votes, {"status": "applied", **rapport}
 
         def sans_plinthe(
             masque: Any, horizon: float | None, geometry: Any = None
@@ -146,21 +177,31 @@ def _segmentation_experimentale(
             """
             # Comme le bord haute résolution : un incident ici garde le masque.
             try:
-                if not getattr(get_settings(), "skirting_separation", False) :
+                if not getattr(get_settings(), "skirting_separation", False):
                     return masque, {"status": "disabled"}
                 from app.services.skirting_resolution import geometry_evidence, guarded_skirting
 
                 evidence = geometry_evidence(geometry)
-                evidence['semanticConfidence'] = resultat.metadata.get('floor_confidence')
-                sep = guarded_skirting(masque, rgb, horizon, resultat.labels,
-                    evidence=evidence, normalized=get_settings().skirting_resolution_normalized)
+                evidence["semanticConfidence"] = resultat.metadata.get("floor_confidence")
+                sep = guarded_skirting(
+                    masque,
+                    rgb,
+                    horizon,
+                    resultat.labels,
+                    evidence=evidence,
+                    normalized=get_settings().skirting_resolution_normalized,
+                )
                 diag = sep.diagnostic(masque.shape[1], masque.shape[0])
             except Exception:
                 log.exception("separation sol/plinthe indisponible")
-                return masque, {"status": "error", "state":"SKIRTING_ERROR_FAILSAFE",
-                                "fallbackReason":"ERROR_FAILSAFE", "segments":[],
-                                "fallbackMessage":"Erreur technique : masque initial conservé.",
-                                "failsafe":True}
+                return masque, {
+                    "status": "error",
+                    "state": "SKIRTING_ERROR_FAILSAFE",
+                    "fallbackReason": "ERROR_FAILSAFE",
+                    "segments": [],
+                    "fallbackMessage": "Erreur technique : masque initial conservé.",
+                    "failsafe": True,
+                }
             return sep.masque, {"status": "applied" if sep.applique else sep.etat, **diag}
 
         bord_hr: dict[str, Any] = {"status": "deferred" if progressive else "disabled"}
@@ -177,6 +218,10 @@ def _segmentation_experimentale(
                 )
         png = mask_to_png_bytes(resultat.mask)
         hauteur, largeur = resultat.mask.shape[:2]
+        votes, votes_info = (None, {"status": "deferred" if progressive else "disabled"})
+        if not progressive:
+            votes, votes_info = votes_objets(resultat.mask)
+        extra = {"object_votes": votes} if votes is not None else {}
 
         # LOT PHOTO.1 : du masque a une scene EXPERIMENTALE. Son echec est
         # separe de celui du masque : une geometrie impossible laisse le
@@ -199,6 +244,7 @@ def _segmentation_experimentale(
                 floor_confidence=resultat.metadata.get("floor_confidence"),
                 exif_focal_35mm=focal_35mm,
                 quality_pass=not progressive,
+                **extra,
             )
         except Exception:
             log.exception("scene experimentale indisponible")
@@ -223,12 +269,18 @@ def _segmentation_experimentale(
                     )
                     png = mask_to_png_bytes(resultat.mask)
                     scene_exp = build_experimental_scene(
-                        resultat.mask, largeur, hauteur, labels=resultat.labels,
+                        resultat.mask,
+                        largeur,
+                        hauteur,
+                        labels=resultat.labels,
                         candidate=resultat.candidate,
                         min_confidence=get_settings().experimental_floor_min_confidence,
-                        image_rgb=rgb, floor_confidence=resultat.metadata.get("floor_confidence"),
-                        exif_focal_35mm=focal_35mm, quality_pass=True,
+                        image_rgb=rgb,
+                        floor_confidence=resultat.metadata.get("floor_confidence"),
+                        exif_focal_35mm=focal_35mm,
+                        quality_pass=True,
                         stable_perspective=scene_exp.geometry,
+                        **extra,
                     )
                 except Exception:
                     log.exception("scene sans plinthe indisponible")
@@ -236,6 +288,7 @@ def _segmentation_experimentale(
         if scene_exp:
             scene_exp.provenance["skirting"] = plinthe
             scene_exp.provenance["highResBoundary"] = bord_hr
+            scene_exp.provenance["objectEvidence"] = votes_info
             scene_exp.provenance["modelWarmupMs"] = model_warmup.report()["timingsMs"]
             resultat.timings.update(scene_exp.provenance.get("timingsMs", {}))
         walls = None
@@ -274,25 +327,34 @@ def _segmentation_experimentale(
                 assert scene_exp is not None
                 # La passe qualité relit le bord du sol sur tuiles fines.
                 masque_final, bord_final = bord_haute_resolution(resultat.mask)
+                votes_final, votes_final_info = votes_objets(masque_final)
                 masque_final, plinthe_final = sans_plinthe(
                     masque_final,
                     scene_exp.geometry.horizon if scene_exp.geometry is not None else None,
                     scene_exp.geometry,
                 )
                 final = build_experimental_scene(
-                    masque_final, largeur, hauteur, labels=resultat.labels,
-                    candidate=resultat.candidate, image_rgb=rgb,
+                    masque_final,
+                    largeur,
+                    hauteur,
+                    labels=resultat.labels,
+                    candidate=resultat.candidate,
+                    image_rgb=rgb,
                     floor_confidence=resultat.metadata.get("floor_confidence"),
-                    exif_focal_35mm=focal_35mm, stable_perspective=scene_exp.geometry,
+                    exif_focal_35mm=focal_35mm,
+                    stable_perspective=scene_exp.geometry,
+                    **({"object_votes": votes_final} if votes_final is not None else {}),
                 )
                 final.provenance["modelWarmupMs"] = model_warmup.report()["timingsMs"]
                 final.provenance["highResBoundary"] = bord_final
                 final.provenance["skirting"] = plinthe_final
+                final.provenance["objectEvidence"] = votes_final_info
                 refined = output.model_copy(deep=True)
                 assert refined.floor is not None
                 if "applied" in (bord_final.get("status"), plinthe_final.get("status")):
                     refined.floor.mask_png_base64 = base64.b64encode(
-                        mask_to_png_bytes(masque_final)).decode("ascii")
+                        mask_to_png_bytes(masque_final)
+                    ).decode("ascii")
                 refined.floor.scene_data = final.scene
                 refined.floor.scene_status = final.status
                 refined.floor.scene_confidence = final.confidence
@@ -304,8 +366,9 @@ def _segmentation_experimentale(
             token = scene_refinement_jobs.submit(refine)
             if output.floor is not None:
                 output.floor.scene_provenance["refinement"] = (
-                    {"status": "pending", "token": token} if token else
-                    {"status": "unavailable", "reason": "quality_worker_capacity"}
+                    {"status": "pending", "token": token}
+                    if token
+                    else {"status": "unavailable", "reason": "quality_worker_capacity"}
                 )
         return output
     except Exception:
@@ -341,7 +404,18 @@ def analyse_room(data: bytes, *, fast_preview: bool = False, progressive: bool =
     # Une photo déjà rejetée n'a pas à payer l'analyse d'objectif : le verdict
     # ne changerait rien, et le suivi d'arêtes est l'étage le plus coûteux du
     # LOT 0.
-    blocked = any(warning in BLOCKING for warning in warnings)
+    # The visualizer must try its detector on a decoded small upload as well.
+    # Keep the resolution warning, but do not confuse it with a failed floor
+    # detection. The regular diagnostic API keeps its original rejection policy.
+    small_visualizer_preview = (
+        fast_preview and get_settings().experimental_floor and Warn.IMAGE_TOO_SMALL in warnings
+    )
+    decision_warnings = [
+        warning
+        for warning in warnings
+        if not (small_visualizer_preview and warning == Warn.IMAGE_TOO_SMALL)
+    ]
+    blocked = any(warning in BLOCKING for warning in decision_warnings)
     lens = None
     if not blocked and not fast_preview:
         with timings.measure("lens_analysis"):
@@ -365,7 +439,14 @@ def analyse_room(data: bytes, *, fast_preview: bool = False, progressive: bool =
                 image.rgb, image.focal_35mm, progressive=progressive
             )
 
-    status = _decide_status(warnings, scene is not None)
+    status = _decide_status(
+        [
+            warning
+            for warning in warnings
+            if not (small_visualizer_preview and warning == Warn.IMAGE_TOO_SMALL)
+        ],
+        scene is not None,
+    )
     result = AnalysisResult(
         status=status,
         # Aucune confiance n'est publiée tant qu'aucun étage de géométrie

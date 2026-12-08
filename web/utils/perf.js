@@ -16,13 +16,18 @@
  * chronomètre maison : elles apparaissent dans l'onglet Performance des
  * devtools au même endroit que les tâches longues, ce qui permet de relire une
  * trace sans rejouer la session.
+ *
+ * Sécurité (Security 02) : `?perf=1` est un paramètre de diagnostic, honoré
+ * seulement avec `?dev=1` sur un hôte loopback (`web/scene/dev-flags.js`).
  */
+
+import { diagnosticParam } from '../scene/dev-flags.js';
 
 const actif = (() => {
   if (typeof window === 'undefined') return false;
   if (window.__perf === true) return true;
   try {
-    return new URLSearchParams(window.location.search).get('perf') === '1';
+    return diagnosticParam('perf') === '1';
   } catch {
     return false;
   }

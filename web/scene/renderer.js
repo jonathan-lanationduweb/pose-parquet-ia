@@ -1,4 +1,5 @@
-import {createProjectiveV2} from './projective-v2-adapter.js';
+import { devDiagnosticsAllowed, diagnosticQuery } from './dev-flags.js';
+import {createProjectiveV2,prepareRealism} from './projective-v2-adapter.js';
 import {rasterSize} from './render-resolution.js';
 import {resizePrepared} from './image-loader.js';
 import {initializePlacement,capturePlacement,restorePlacement,confirmPlacement,enableAutomaticPreview} from './placement-state.js';
@@ -84,7 +85,7 @@ function lumiereAsync(source, coverage, light) {
 export function createSceneRenderer({ prefer = 'auto' } = {}) {
   const gl = prefer === 'canvas' || !glAvailable() ? null : createGlRenderer();
   const cpu = createCanvasRenderer();
-  const params=typeof location==='undefined'?new URLSearchParams():new URLSearchParams(location.search);
+  const params=diagnosticQuery(); // ?presentation=legacy: dev=1 on a loopback host only (dev-flags.js)
   let projective=null;
   if(gl && params.get('presentation')!=='legacy'){try{projective=createProjectiveV2();}catch(error){console.warn('Projective V2 unavailable',error);}}
   const backend = gl ? gl.backend : cpu.backend;
@@ -356,8 +357,10 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
      */
     async preparer(config, perSurface) {
       if (!this.ready || !config || !config.material) return false;
-      if(scene.placementResolved===false&&!(config.diagnosticPlacementPreview&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('dev')==='1'))return false;
-      if (scene.geometryValidation?.status === 'failed' || scene.floorZones.every(z => z.plane.projection?.status === 'NEEDS_MANUAL_GEOMETRY')) return false;
+      if(scene.placementResolved===false&&!(config.diagnosticPlacementPreview&&devDiagnosticsAllowed()))return false;
+      if (scene.geometryValidation?.status === 'failed' || scene.floorZones.every(z => z.plane.projection?.status === 'NEEDS_MANUAL_GEOMETRY' && !z.projectiveOnly)) return false;
+      // Renderer realism V1: decode the per-photo maps once (no-op without them).
+      if (projective && scene.light?.realismV1) await prepareRealism(scene.light.realismV1)?.catch(() => null);
       await Promise.all(scene.surfaces.map((surface) => {
         const entry = (perSurface && perSurface.get(surface.id)) || config;
         return entry && entry.material ? materialMapsAsync(entry.material, entry) : null;
@@ -390,8 +393,8 @@ export function createSceneRenderer({ prefer = 'auto' } = {}) {
      */
     paint(target, config, perSurface, step = 1) {
       if (!this.ready || !config || !config.material) return false;
-      if(scene.placementResolved===false&&!(config.diagnosticPlacementPreview&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('dev')==='1'))return false;
-      if (scene.geometryValidation?.status === 'failed' || scene.floorZones.every(z => z.plane.projection?.status === 'NEEDS_MANUAL_GEOMETRY')) return false;
+      if(scene.placementResolved===false&&!(config.diagnosticPlacementPreview&&devDiagnosticsAllowed()))return false;
+      if (scene.geometryValidation?.status === 'failed' || scene.floorZones.every(z => z.plane.projection?.status === 'NEEDS_MANUAL_GEOMETRY' && !z.projectiveOnly)) return false;
       mark('paint:debut');
       const { width, height } = photo;
       if (target.width !== width || target.height !== height) {

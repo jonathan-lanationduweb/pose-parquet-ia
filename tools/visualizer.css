@@ -772,6 +772,17 @@ body.floor-editing #stage { cursor: crosshair; }
 #floorTools button.primary { background: var(--graphite); color: #fff; }
 #floorTools .size { display: flex; align-items: center; gap: 2px; }
 #floorTools .size button { min-width: 40px; padding: 0 8px; font-weight: 600; }
+/* UI 04 (P0-3) : consigne du pinceau — l'élément n'existe qu'avec le moteur V1. */
+body.pp-placement-v1 #floorTools { flex-wrap: wrap; justify-content: center; border-radius: 18px; width: min(660px, calc(100% - 24px)); }
+#floorHint { flex: 1 1 100%; margin: 2px 6px 4px; font-size: 13.5px; line-height: 1.35; color: var(--ink); text-align: center; white-space: normal; }
+@media (max-width: 700px) {
+  #floorHint { grid-column: 1 / -1; font-size: 13px; margin: 2px 4px; }
+  /* Libellés longs (« Ajouter du parquet ») : la grille 4 colonnes de
+     retailer-ux.css les faisait se chevaucher en 390 px. Deux boutons par ligne. */
+  body.pp-placement-v1 #floorTools button[data-brush],
+  body.pp-placement-v1 #floorTools #floorUndo,
+  body.pp-placement-v1 #floorTools #floorDone { grid-column: span 2; white-space: normal; line-height: 1.15; }
+}
 #noscene .row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 #noscene .row button.primary { background: var(--graphite); color: #fff; }
 #noscene .row button:not(.primary) { background: var(--track); color: var(--ink-2); }
@@ -1565,4 +1576,6 @@ body.wall-drawing #card,body.wall-drawing #tools,body.wall-drawing #status { dis
 #noscene.approximate-result .tx>span { font-size:11px; }
 #noscene.approximate-result .row button { font-size:11px; min-height:40px; padding:0 10px; }
 body:has(#noscene.approximate-result:not(.hidden)) #status { display:none!important; }
+/* P1 : la barre de proposition porte deja « Ajuster le sol » ; pas de second bouton superpose. */
+body:has(#noscene.approximate-result:not(.hidden)) #placementAdjust { display:none!important; }
 @media(max-width:700px) { #noscene.approximate-result { left:8px; width:calc(100% - 16px); max-width:none; } }

@@ -15,7 +15,7 @@ router = APIRouter()
 def demo_scene(scene_id: str) -> dict[str, Any]:
     settings = get_settings()
     try:
-        return resolve_demo(
+        scene = resolve_demo(
             scene_id,
             reviews_path=Path(settings.skirting_review_file)
             if settings.skirting_review_file
@@ -23,6 +23,15 @@ def demo_scene(scene_id: str) -> dict[str, Any]:
             automatic=settings.skirting_separation,
             allow_test=settings.dev_serve_static and settings.skirting_allow_test_reviews,
         )
+        if settings.fine_occlusion_v1:
+            scene["occlusionPolicy"] = "fine-v1"
+        if settings.foreground_seed_recovery_v1:
+            scene["seedRecoveryPolicy"] = "v1"
+        if settings.occlusion_halo_v1:
+            scene["occlusionHaloPolicy"] = "v1"
+        if settings.seed_decontamination_v1:
+            scene["seedDecontaminationPolicy"] = "v1"
+        return scene
     except KeyError as exc:
         raise HTTPException(404, "unknown demo") from exc
     except (ValueError, OSError) as exc:

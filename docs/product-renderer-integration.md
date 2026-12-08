@@ -727,7 +727,7 @@ stabilité du masque et plausibilité de projection, pas précision mesurée en 
 
 Les cartes de lumière résiduelle sont échantillonnées sur au plus 640 px de grand
 côté ; soleil, ombres et reflets gardent leurs contrôles synthétiques. Quatre
-matières visibles sont préchargées en temps mort. `?perf=1&prefetch=0` permet de
+matières visibles sont préchargées en temps mort. `?dev=1&perf=1&prefetch=0` permet de
 mesurer une matière froide avec l’interface de production.
 
 Les exports OpenVINO fusionnés locaux ont été comparés au chemin GPU existant

@@ -1,6 +1,7 @@
 /** Photo-dependent bounded pinhole refinement. Scores are NOT probabilities. */
 import {placementFromAxes,placementRay,placementScore,placementSnapshot} from './placement-solver.js';
 import {normalized,cross,dot} from './camera-model.js';
+import { diagnosticParam } from './dev-flags.js';
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 export const SCALE_STATES=['MEASURED_REFERENCE','PLAUSIBLE_REFERENCE','ASSUMED_REFERENCE','UNKNOWN'];
 const reliableVPs=e=>(e.vanishingPoints||[]).filter(v=>v.reliable&&v.structuralCount>=4);
@@ -106,13 +107,19 @@ export function solveAutoCalibration(plane,meta,image,old,polygon,e){
  return {...selected.p,placementQuality:quality};
 }
 export async function calibratePhoto(scene,canvas){
- if(typeof location==='undefined'||new URLSearchParams(location.search).get('calibration')==='v1')return null;
+ if(typeof location==='undefined'||diagnosticParam('calibration')==='v1')return null;
  const snapshot=()=>({projections:scene.floorZones.map(z=>z.plane.projection),quality:scene.placementQuality,camera:scene.camera});
+ // Placement E2E V1: the evaluated canonical FloorPlacement IS the rendered placement. A browser-side
+ // re-solve would render a placement nobody evaluated (cause of the 56 deg / 10 deg axis mismatches).
+ if(scene.floorZones.some(z=>z.plane.canonicalH)){
+  scene.placementQuality={...scene.placementQuality,autoCalibration:'skipped: canonical FloorPlacement is the rendered placement'};
+  return snapshot();
+ }
  try{
   const small=document.createElement('canvas'),ratio=Math.min(1,900/Math.max(canvas.width,canvas.height));small.width=Math.round(canvas.width*ratio);small.height=Math.round(canvas.height*ratio);small.getContext('2d').drawImage(canvas,0,0,small.width,small.height);
   const blob=await new Promise(resolve=>small.toBlob(resolve,'image/jpeg',.9));
   const form=new FormData();form.append('image',blob,'calibration.jpg');form.append('polygon',JSON.stringify((scene.floorZones[0]?.mask.polygon||[]).filter((_,i,a)=>i%Math.max(1,Math.ceil(a.length/1024))===0)));form.append('occluders',JSON.stringify(scene.occluders.filter(o=>o.kind==='furniture'||o.kind==='rug').map(o=>o.polygon)));
-  const response=await fetch('/v1/placement-constraints',{method:'POST',body:form,signal:AbortSignal.timeout(12000)});if(!response.ok)throw Error('constraints HTTP '+response.status);
+  const response=await fetch('/v1/placement-constraints',{method:'POST',body:form,signal:AbortSignal.timeout(12000),redirect:'error'});if(!response.ok)throw Error('constraints HTTP '+response.status);
   const evidence=await response.json();
   for(const z of scene.floorZones)z.plane.projection=placementSnapshot(solveAutoCalibration(z.plane,scene.camera,scene.image,z.plane.projection,z.mask.polygon,evidence));
   scene.placementQuality={...scene.placementQuality,value:Math.min(...scene.floorZones.map(z=>z.plane.projection.placementQuality.value)),version:'auto-calibration@2',state:scene.floorZones.some(z=>z.plane.projection.placementQuality.state==='PLACEMENT_MANUAL_REVIEW')?'PLACEMENT_MANUAL_REVIEW':scene.floorZones.every(z=>z.plane.projection.placementQuality.state==='PLACEMENT_HIGH_CONFIDENCE')?'PLACEMENT_HIGH_CONFIDENCE':'PLACEMENT_APPROXIMATE',analysisComplete:true,calibratedProbability:false,zones:scene.floorZones.map(z=>z.plane.projection.placementQuality),evidence};
@@ -151,6 +158,6 @@ export function manualPlacement(scene,{horizon,horizonSlope=0,directions,measure
   p.placementQuality={...q,version:'auto-calibration@2',state:'PLACEMENT_APPROXIMATE',status:'approximate',analysisComplete:true,source:'manual visual handles',scaleState,scaleReference:{...(reference||{}),state:scaleState,provenance:reference?.provenance||'camera height prior'},reason:'user visual adjustment; independent accuracy not measured'};
   return placementSnapshot(p);
  });
- scene.camera={...meta,focalPx:f,vanishingPoints:[a,b]};scene.floorZones.forEach((z,i)=>{z.plane.projection=next[i];});scene.placementQuality={...scene.placementQuality,state:'PLACEMENT_APPROXIMATE',source:'manual-pinhole',zones:next.map(p=>p.placementQuality)};
+ scene.camera={...meta,focalPx:f,vanishingPoints:[a,b]};scene.floorZones.forEach((z,i)=>{z.plane.projection=next[i];delete z.plane.canonicalH;delete z.plane.canonicalSize;if(z.plane.e2e)z.plane.e2e={...z.plane.e2e,overriddenBy:'manual-placement'};});scene.placementQuality={...scene.placementQuality,state:'PLACEMENT_APPROXIMATE',source:'manual-pinhole',zones:next.map(p=>p.placementQuality)};
  return true;
 }

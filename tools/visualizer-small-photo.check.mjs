@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {sceneExperimentale,resumerAnalyse} from '../web/product/room-analysis-client.js';
+const result={status:'analysis_incomplete',warnings:['image_too_small'],experimental:{floor:{sceneData:{id:'unseen-upload'},sceneStatus:'auto_render'}}};
+assert.equal(sceneExperimentale(result).status,'approximate_render');
+assert.equal(resumerAnalyse(result).etat,'experimental_adjust');
+assert.match(resumerAnalyse(result).texte,/résolution/);
+const qualityPass={...result,experimental:structuredClone(result.experimental)};
+assert.equal(sceneExperimentale(qualityPass).status,'approximate_render');
+const normal={...result,warnings:[]};
+assert.equal(sceneExperimentale(normal).status,'auto_render');
+assert.equal(resumerAnalyse(normal).etat,'experimental_scene');
+const noFloor={...result,experimental:{floor:{sceneData:null,sceneStatus:'no_floor'}}};
+assert.equal(sceneExperimentale(noFloor).scene,null);
+assert.equal(sceneExperimentale(noFloor).status,'no_floor');
+console.log('small-photo preview/quality/no-floor/normal checks: OK');
