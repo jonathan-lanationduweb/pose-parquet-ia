@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Annotation ROI</title>
+<style>
+:root{--bg:#f6f5f2;--fg:#1d1d1b;--line:#d9d6cf;--card:#fff;--accent:#1f6f5c}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ecebe7;--line:#36352f;--card:#1f1f1d;--accent:#5fc3a6}}
+*{box-sizing:border-box}body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
+h1{font-size:17px;margin:0 0 6px}.note{font-size:12.5px;opacity:.75;max-width:900px}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}
+button,select{font:inherit;font-size:13px;padding:5px 9px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:6px}
+button[aria-pressed=true]{background:var(--accent);color:#fff}
+.wrap{overflow:auto;max-width:100%;border:1px solid var(--line);background:#000}
+canvas{display:block;image-rendering:pixelated;cursor:crosshair;touch-action:none}
+</style>
+</head>
+<body>
+<h1>Annotation humaine d'une ROI — Fine Occlusion V1</h1>
+<div class="note">Peindre en coordonnées SOURCE (1 case = 1 pixel de la photo). OBJET = blanc, SOL = noir, INCERTAIN = gris (exclu des métriques).
+Le pré-remplissage est la référence assistant (non humaine) : corrigez-la, puis « Télécharger » et placez le fichier dans
+<code>review/fine-occlusion-v1/references/&lt;scène&gt;/&lt;roi&gt;.human.png</code>. Relancez <code>python -m scripts.fine_occlusion_report</code> : la référence humaine remplace l'assistant.
+Ouvrir depuis le serveur local du dépôt (même origine que <code>review/</code>).<br><b>Prioritaires (Seed Recovery V1)</b> : petite-piece P1 (pied avant droit), P2, P4 · premibel-chambre C2 socle, C5 pouf, C6 chaussures · salle-a-manger S2, S4. Les scripts <code>fine_occlusion_report</code> et <code>seed_recovery_report</code> basculent alors en humanGT.</div>
+<div class="bar"><select id="roi"></select>
+<button data-l="255">Objet</button><button data-l="0">Sol</button><button data-l="128">Incertain</button>
+<label>Pinceau <input id="brush" type="range" min="1" max="6" value="1"></label>
+<label>Zoom <input id="zoom" type="range" min="2" max="12" value="6"></label>
+<label><input id="ov" type="checkbox" checked> calque</label>
+<button id="dl">Télécharger .human.png</button></div>
+<div class="wrap"><canvas id="cv"></canvas></div>
+<script src="../review/fine-occlusion-v1/data.js"></script>
+<script>
+const D=window.FINE,sel=document.getElementById('roi'),cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const items=[];for(const[set,sc]of Object.entries(D.sets))if(set==='user-import')for(const[scene,e]of Object.entries(sc))for(const[id,r]of Object.entries(e.rois))items.push({scene,id,r});
+sel.replaceChildren(...items.map((it,i)=>new Option(`${it.scene} · ${it.id}`,i)));
+let label=255,photo=null,lab=null,W=0,H=0,cur=null;
+document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{label=+b.dataset.l;document.querySelectorAll('[data-l]').forEach(x=>x.setAttribute('aria-pressed',x===b));});
+document.querySelector('[data-l="255"]').click();
+const load=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=src;});
+async function open(){cur=items[+sel.value];const base=`../review/fine-occlusion-v1/user-import/${cur.scene}/roi/`;
+ const p=await load(base+cur.r.files['current-photo']);let ref;
+ try{ref=await load(`../review/fine-occlusion-v1/references/${cur.scene}/${cur.id}.png`);}catch(e){ref=null;}
+ W=p.naturalWidth;H=p.naturalHeight;const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+ g.drawImage(p,0,0);photo=g.getImageData(0,0,W,H);lab=new Uint8Array(W*H).fill(128);
+ if(ref){g.drawImage(ref,0,0);const d=g.getImageData(0,0,W,H).data;for(let i=0;i<W*H;i++)lab[i]=d[4*i];}draw();}
+function draw(){const z=+document.getElementById('zoom').value;cv.width=W*z;cv.height=H*z;ctx.imageSmoothingEnabled=false;
+ const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),im=new ImageData(new Uint8ClampedArray(photo.data),W,H);
+ if(document.getElementById('ov').checked)for(let i=0;i<W*H;i++){const v=lab[i];if(v===255){im.data[4*i]=im.data[4*i]*.5+127;im.data[4*i+2]=im.data[4*i+2]*.5+127;}else if(v===128){im.data[4*i+1]=im.data[4*i+1]*.5+120;}}
+ g.putImageData(im,0,0);ctx.drawImage(c,0,0,W*z,H*z);}
+let down=false;const paint=e=>{const z=+document.getElementById('zoom').value,r=cv.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/z),y=Math.floor((e.clientY-r.top)/z),b=+document.getElementById('brush').value-1;
+ for(let dy=-b;dy<=b;dy++)for(let dx=-b;dx<=b;dx++){const xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<W&&yy<H)lab[yy*W+xx]=label;}draw();};
+cv.onpointerdown=e=>{down=true;paint(e);};cv.onpointermove=e=>{if(down)paint(e);};onpointerup=()=>down=false;
+document.getElementById('zoom').oninput=draw;document.getElementById('ov').onchange=draw;sel.onchange=open;
+document.getElementById('dl').onclick=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),im=g.createImageData(W,H);
+ for(let i=0;i<W*H;i++){im.data[4*i]=im.data[4*i+1]=im.data[4*i+2]=lab[i];im.data[4*i+3]=255;}g.putImageData(im,0,0);
+ const a=document.createElement('a');a.download=`${cur.id}.human.png`;a.href=c.toDataURL('image/png');a.click();};
+open();
+</script>
+</body>
+</html>

@@ -11,10 +11,12 @@ La photo n'est ni écrite sur le disque ni conservée : elle est lue en mémoire
 analysée, et les octets sont oubliés à la fin de la requête.
 """
 
+from time import perf_counter
 from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import Response
 
 from app.core.config import ALLOWED_MIME_TYPES, get_settings
 from app.core.errors import ImageRejected, too_large
@@ -59,7 +61,7 @@ async def _read_capped(upload: UploadFile, limit: int) -> bytes:
 async def analyze_room(
     request: Request,
     image: Annotated[UploadFile, File(description="Photo de la pièce : JPEG, PNG ou WebP")],
-) -> AnalysisResult:
+) -> Response:
     """Analyse une photo et renvoie ses mesures techniques."""
     settings = get_settings()
     request_id = getattr(request.state, "request_id", None)
@@ -69,7 +71,23 @@ async def analyze_room(
         # Le pipeline est purement calculatoire : le sortir de la boucle
         # d'événements évite qu'une photo de 20 Mo bloque toutes les autres
         # requêtes pendant son analyse.
-        analysis = await run_in_threadpool(analyse_room, data)
+        # An aborted import may still finish its running inference. Serialize
+        # jobs to avoid overlapping model work and skip disconnected queued
+        # clients before spending another inference on their obsolete photo.
+        async with request.app.state.analysis_slots:
+            if await request.is_disconnected():
+                return Response(status_code=499)
+            # Interactive previews do not wait for the optional lens audit.
+            # The regular API keeps its full diagnostic path.
+            if request.headers.get("X-Analysis-Profile") == "visualizer":
+                analysis = await run_in_threadpool(
+                    analyse_room,
+                    data,
+                    fast_preview=True,
+                    progressive=request.headers.get("X-Scene-Passes") == "fast-quality",
+                )
+            else:
+                analysis = await run_in_threadpool(analyse_room, data)
     except ImageRejected as rejected:
         log.info("photo refusée", extra={"request_id": request_id, "reason": rejected.code})
         raise HTTPException(
@@ -85,4 +103,34 @@ async def analyze_room(
         ) from None
 
     log.info("photo analysée", extra={"request_id": request_id, **analysis.log_fields})
-    return analysis.result
+    serialization_start = perf_counter()
+    payload = analysis.result.model_dump_json(by_alias=True)
+    serialization_ms = (perf_counter() - serialization_start) * 1000
+    return Response(
+        content=payload,
+        media_type="application/json",
+        headers={"Server-Timing": f"serialization;dur={serialization_ms:.3f}"},
+    )
+
+
+@router.get("/analyze-room/refinements/{token}")
+async def refinement_status(token: str) -> Response:
+    """Read one opaque, short-lived quality result; no photo persistence."""
+    from app.services.scene_refinement_jobs import snapshot
+
+    result = snapshot(token) if len(token) <= 64 else None
+    if result is None:
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
+    import json
+
+    return Response(
+        json.dumps(result), media_type="application/json", headers={"Cache-Control": "no-store"}
+    )
+
+
+@router.delete("/analyze-room/refinements/{token}", status_code=204)
+async def discard_refinement(token: str) -> Response:
+    from app.services.scene_refinement_jobs import discard
+
+    discard(token)
+    return Response(status_code=204)

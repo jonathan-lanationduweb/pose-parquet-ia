@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>renderer-realism-v1 harness</title></head>
+<body style="margin:0;background:#111"><canvas id="c"></canvas>
+<script type="module">
+// Diagnostic harness: frozen product inputs + per-photo maps -> variants A..E. Never part of the product.
+import {Renderer} from './renderer.js';
+const R='/review/renderer-realism-v1/';
+const img=url=>new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ko(Error(url));i.src=url;});
+const lin=v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
+function medianLinLum(image){const c=document.createElement('canvas');c.width=256;c.height=256;const x=c.getContext('2d');x.drawImage(image,0,0,256,256);const d=x.getImageData(0,0,256,256).data,v=[];for(let i=0;i<d.length;i+=4)v.push(.2126*lin(d[i]/255)+.7152*lin(d[i+1]/255)+.0722*lin(d[i+2]/255));v.sort((a,b)=>a-b);return v[v.length>>1];}
+// Joint phase of each texture row (straight planks): column offset that best matches the drawn end joints.
+function rowPhases(image,sourceW,sourceL){const n=Math.round(1/sourceW),S=image.width,c=document.createElement('canvas');c.width=S;c.height=S;const x=c.getContext('2d');x.drawImage(image,0,0);const d=x.getImageData(0,0,S,S).data,out=[],L=Math.round(S*sourceL);
+ for(let r=0;r<n;r++){const y0=Math.round(r*S/n)+2,y1=Math.round((r+1)*S/n)-2,e=new Float32Array(S);
+  for(let y=y0;y<y1;y++)for(let xx=0;xx<S;xx++){const i=(y*S+xx)*4,j=(y*S+(xx+1)%S)*4;e[xx]+=Math.abs((d[i]+d[i+1]+d[i+2])-(d[j]+d[j+1]+d[j+2]));}
+  let best=0,bv=-1;for(let p=0;p<L;p++){let v=0;for(let k=p;k<S;k+=L)v+=e[k];if(v>bv){bv=v;best=p;}}out.push((best+1)/S);}
+ return out;}
+function seedOf(id){let h=2166136261;for(const ch of id)h=Math.imul(h^ch.charCodeAt(0),16777619);return (h>>>0)%997;}
+let r,scene,draw,maps,albedoLum={},phases={},productId;
+window.load=async function(id){
+  draw=await (await fetch(`${R}${id}/inputs/draw.json`)).json();maps=await (await fetch(`${R}${id}/maps/maps.json`)).json();scene=id;
+  if(!r)r=new Renderer(document.getElementById('c'));
+  const names={photo:'inputs/photo.png',floorMask:'inputs/floor.png',occluderMask:'inputs/occ.png',lighting:'inputs/lighting.png',reflection:'inputs/reflection.png',illumMap:'maps/illumination.png',contactMap:'maps/contact.png',specMap:'maps/specular.png',tintMap:'maps/tint.png'};
+  const images=await Promise.all(Object.values(names).map(f=>img(R+id+'/'+f)));
+  const t=performance.now();Object.keys(names).forEach((k,i)=>r.texture(k,images[i]));r.gl.finish();
+  return {uploadMs:performance.now()-t,photoMapUploads:Object.keys(names).length};
+};
+window.setProduct=async function(pid){
+  const a=await img(pid===draw.product?`${R}${scene}/inputs/albedo.png`:`${R}${scene}/albedos/${pid}.png`);const t0=performance.now();
+  albedoLum[pid]=medianLinLum(a);const sw0=pid===draw.product?draw.draw:draw.productSwitch.switches.find(s=>s.id===pid);phases[pid]=sw0&&sw0.state.pattern===1?rowPhases(a,(sw0.product||sw0.draw).sourceW,(sw0.product||sw0.draw).sourceL):null;const tLum=performance.now()-t0;
+  const t=performance.now();r.texture('mat-'+pid,a,true);r.gl.finish();productId=pid;return {uploadMs:performance.now()-t,albedoStatsMs:tLum};
+};
+// Same frozen geometry/state for every variant; only photometric switches differ.
+window.variantState=function(v,pid=productId){
+  const sw=draw.productSwitch.switches.find(s=>s.id===pid)||{state:{},draw:{}};
+  const base={...draw.draw.state,...(pid===draw.product?{}:sw.state)};
+  const exposure=Math.min(1,Math.max(.6,Math.sqrt(maps.sourceFloorMedianLinearLum/albedoLum[pid])));
+  const on={A:{},B:{useIllum:1},C:{useIllum:1,useContact:1},D:{useIllum:1,useContact:1,useSpec:1},E:{useIllum:1,useContact:1,useSpec:1,useVariation:1}}[v]||{};
+  const extra={raw:{audit:1},'current-no-tint':{lightTint:[1,1,1]},'E-relief':{useIllum:1,useContact:1,useSpec:1,useVariation:1,useRelief:1,reliefStrength:.8},'B-no-exposure':{useIllum:1}}[v]||{};
+  const st={...base,...on,...extra,rowPhase:phases[pid],exposure:v==='B-no-exposure'?1:exposure,finishSpec:.5,materialSeed:seedOf(pid)};
+  return st;
+};
+window.render=function(v,pid=productId){
+  const st=variantState(v,pid);const prod={...draw.draw.product,...((pid===draw.product)?{}:draw.productSwitch.switches.find(s=>s.id===pid).draw)};
+  prod.textureKey='mat-'+pid;prod.id='mat-'+pid;
+  const times=[];for(let i=0;i<5;i++){const t=performance.now();r.draw(draw.draw.scene,prod,{translation:[0,0],scale:1},st,draw.draw.w,draw.draw.h);r.gl.finish();times.push(performance.now()-t);}
+  times.sort((a,b)=>a-b);
+  const geom={H:draw.draw.scene.H_image_to_floor,floorOffset:draw.draw.scene.floorOffset,baseOrientation:draw.draw.scene.baseOrientation,materialScale:st.materialScale,orientation:st.orientation,widthM:st.widthM,lengthM:st.lengthM,pattern:st.pattern};
+  return {png:document.getElementById('c').toDataURL('image/png').split(',')[1],drawMs:times[2],exposure:st.exposure,geom:JSON.stringify(geom),errors:r.errors.length};
+};
+window.ready=true;
+</script></body></html>

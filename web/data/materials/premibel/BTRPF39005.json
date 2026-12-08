@@ -1,0 +1,104 @@
+{
+  "id": "premibel-BTRPF39005",
+  "name": "BTRPF39005 — photo-derived preview",
+  "slug": "premibel-btrpf39005",
+  "wood": "Chêne",
+  "tone": "clair",
+  "finish": "verni",
+  "boardWidth": 0.125,
+  "boardLength": 0.6,
+  "defaultPattern": "baton-rompu",
+  "compatiblePatterns": [
+    "baton-rompu"
+  ],
+  "texture": {
+    "base": [
+      183,
+      158,
+      130
+    ],
+    "grain": [
+      164,
+      142,
+      110
+    ],
+    "warm": 4,
+    "spread": 14,
+    "grainLines": 9,
+    "grainAlpha": 0.18,
+    "grainWidth": 0.014,
+    "knots": 0.22,
+    "knotSize": 0.06,
+    "contrast": 0.95,
+    "bevel": 0.028,
+    "joint": 0.4,
+    "sheen": 0.04,
+    "cracks": 0
+  },
+  "atlas": {
+    "url": "assets/products/premibel/materials/BTRPF39005.atlas.webp",
+    "ppm": 0.6,
+    "version": "674a00bec34fdc8b",
+    "rows": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 337,
+        "h": 75
+      },
+      {
+        "x": 0,
+        "y": 75,
+        "w": 92,
+        "h": 75
+      },
+      {
+        "x": 0,
+        "y": 150,
+        "w": 402,
+        "h": 75
+      },
+      {
+        "x": 0,
+        "y": 225,
+        "w": 487,
+        "h": 75
+      }
+    ]
+  },
+  "provenance": {
+    "kind": "photo-derived",
+    "product": "BTRPF39005",
+    "sourceKind": "ambiance",
+    "source": "web/assets/images/room-premibel-chambre.jpg",
+    "planks": 4,
+    "woodMeters": 2.2,
+    "sourcePxPerMm": 0.267,
+    "focal": [
+      "supposee:779px fuite annotee (fuite mesuree incoherente)",
+      "supposee:779px fuite annotee (fuite mesuree incoherente)",
+      "resolue:648px fuite annotee (fuite mesuree incoherente)",
+      "supposee:779px fuite annotee (fuite mesuree incoherente)",
+      "resolue:903px fuite annotee",
+      "supposee:779px fuite annotee",
+      "resolue:746px fuite annotee"
+    ],
+    "inherits": "chene-sable",
+    "inheritedFields": [
+      "joint",
+      "bevel",
+      "sheen",
+      "finish"
+    ],
+    "limits": "Approximate photographic appearance; not measured albedo. photo trop peu fine : 0.27 px/mm < 0.3",
+    "selection": {
+      "acceptedExtractionPieces": [
+        0,
+        1,
+        4,
+        6
+      ],
+      "reviewer": "agent visual inspection: reject fragments crossing board joints; not human validation"
+    }
+  }
+}

@@ -1,3 +1,7 @@
+import { buildContactMaps, sampleLight } from './contact-compositor.js';
+import { devDiagnosticsAllowed } from './dev-flags.js';
+const DIAGNOSTIC_RENDER = devDiagnosticsAllowed();
+import { metricJointShade, physicalPattern, patternUV, patternCellMeters } from './world-pattern.js';
 /**
  * Moteur de rendu — Canvas 2D et tableaux typés.
  *
@@ -112,7 +116,7 @@ export function createCanvasRenderer() {
      * @param {Map} o.surfaces            surfaceId → { material, maps, config }
      * @param {number} [o.step]           1 = pleine résolution, 2 = allégé
      */
-    paint({ source, target, scene, masks, shading, gloss, shadow, light: lumiere, mid, surfaces, step = 1 }) {
+    paint({ source, target, scene, masks, shading,sourceSize=null, lightLayer=null, gloss, shadow, light: lumiere, mid, surfaces, step = 1 }) {
       const width = source.width;
       const height = source.height;
       const src = source.data;
@@ -120,9 +124,10 @@ export function createCanvasRenderer() {
       out.set(src);
 
       const labels = masks.labels;
-      const coverage = masks.coverage;
       const occlusion = masks.occlusion;
       const light = scene.light;
+      const coverage=masks.coverage;
+      const contactMaps=buildContactMaps(masks,width,height,sourceSize);
       const dir = lightDirection(shading);
       const px = Math.max(1, Math.round(step));
 
@@ -141,6 +146,7 @@ export function createCanvasRenderer() {
         const origin = zone.plane.origin;
         const maps = surface.maps;
         const config = surface.config;
+        const ignoreForeground = DIAGNOSTIC_RENDER && config.diagnosticForegroundOff;
         const surf = maps.surface;
 
         // Rotation du motif : orientation choisie par l'utilisateur, plus la
@@ -148,6 +154,10 @@ export function createCanvasRenderer() {
         const angle = ((config.angle || 0) + zone.plane.rotationDeg) * (Math.PI / 180);
         const cos = Math.cos(angle);
         const sin = Math.sin(angle);
+        const physical = zone.plane.projection ? physicalPattern(surface.material, config) : null;
+        const physicalUV = new Float64Array(2);
+        const physicalCell = {};
+        const jointWidth = config.jointWidth ?? surface.material.jointWidthM ?? .0005;
         const scaleMotif = config.scale || 1;
         const perMeter = TILE / (TILE_METERS * scaleMotif);
         const maxLevel = maps.albedo.length - 1;
@@ -194,7 +204,7 @@ export function createCanvasRenderer() {
         const saturation = light.saturation;
         const shadowFloor = light.shadowFloor;
         const repeatVar = light.repeatVar;
-        const albedoMean = albedoMeanLuma(maps) * 255;
+        const albedoMean = (DIAGNOSTIC_RENDER && config.diagnosticNeutral ? .55 : albedoMeanLuma(maps)) * 255;
         const exposure = shading
           ? exposureScale(shading, albedoMean / 255, light.exposure)
           : 1;
@@ -213,7 +223,7 @@ export function createCanvasRenderer() {
             const index0 = y * width + x;
             if (labels[index0] !== label || nw === 0) continue;
             let cover = coverage[index0] / 255;
-            if (occlusion) cover *= 1 - occlusion[index0] / 255;
+            if (occlusion && !ignoreForeground) cover *= 1 - occlusion[index0] / 255;
             if (cover <= 0.004) continue;
 
             const invW = 1 / nw;
@@ -230,20 +240,21 @@ export function createCanvasRenderer() {
             const dvdy = (e * nw - h * ny) * invW2 * meters.depth;
 
             // Coordonnées dans le plan du sol, en mètres, motif compris.
-            const fu = u * meters.width + origin.u;
-            const fv = v * meters.depth + origin.v;
+            const fu = u * meters.width + origin.u + (config.patternOffset?.u || 0);
+            const fv = v * meters.depth + origin.v + (config.patternOffset?.v || 0);
+            let txBrut = (fu * cos - fv * sin) * perMeter;
             let ty = (fu * sin + fv * cos) * perMeter;
+            if (physical) { patternUV(txBrut/TILE,ty/TILE,physical,physicalUV);txBrut=physicalUV[0]*TILE;ty=physicalUV[1]*TILE; }
             // Phase propre a chaque colonne de chevrons : cf. `uChevron`.
             if (periode) {
-              const colonne = Math.floor((fu * cos - fv * sin) * perMeter / (periode.colonne * TILE));
+              const colonne = Math.floor(txBrut / (periode.colonne * TILE));
               ty += Math.floor(fract(colonne * 0.6180339887) * periode.rangs) * periode.pas * TILE;
             }
             // Rupture de périodicité, rangée par rangée : même formule que le
             // shader, voir 'uJitter' dans renderer-gl.js. Le décalage est
             // calculé une fois pour le pixel, avant l'étalement anisotrope,
             // pour que tous ses échantillons restent dans la même rangée.
-            const txBrut = (fu * cos - fv * sin) * perMeter;
-            let tx = txBrut + decalageRangee(ty);
+            let tx = txBrut + (physical ? 0 : decalageRangee(ty));
             // Baton rompu : apparence propre a chaque lame (cf. `uBaton`).
             let varExpo = 1;
             let varChaleur = 0;
@@ -335,12 +346,23 @@ export function createCanvasRenderer() {
             // Relance du micro-contraste, avant tout calcul de lumiere et
             // dans les trois canaux a la fois : cf. `uMicro` dans
             // renderer-gl.js. `acc` est en 0..255, `albedoMean` aussi.
+            let flatSeam=1;
+            if (physical) {
+              const cell=patternCellMeters((fu*cos-fv*sin)/scaleMotif,(fu*sin+fv*cos)/scaleMotif,physical,physicalCell);
+              const footprint=Math.max(1e-7,Math.hypot(dudx,dvdx),Math.hypot(dudy,dvdy))/scaleMotif;
+              const gap=surface.material.surfaceFamily==='exterior_deck' ? Number(surface.material.spacingM)||0 : 0;
+              const seam=cell?metricJointShade(cell.jointDistance,footprint,Math.max(jointWidth,gap),physical):1;
+              flatSeam=cell?1-.65*Math.max(0,Math.min(1,(footprint*.75-cell.jointDistance)/Math.max(footprint*.5,1e-7))):1;
+              varExpo=(1+(varExpo-1)*(config.variationStrength??1))*seam;
+              varChaleur*=config.variationStrength??1;
+            }
             const aBrut = 0.2126 * acc[0] + 0.7152 * acc[1] + 0.0722 * acc[2];
             const relance = 1 + micro * (aBrut - albedoMean) / Math.max(aBrut, 12.75);
             acc[0] = clampByte(acc[0] * relance * expoRep * varExpo * (1 + varChaleur));
             acc[1] = clampByte(acc[1] * relance * expoRep * varExpo);
             acc[2] = clampByte(acc[2] * relance * expoRep * varExpo * (1 - varChaleur));
 
+            if(DIAGNOSTIC_RENDER && config.diagnosticNeutral){acc.fill(.55*255);accR[0]=accR[1]=127.5;accR[2]=255;}
             const aLum = (0.2126 * acc[0] + 0.7152 * acc[1] + 0.0722 * acc[2]) / 255;
             const lift = ambient * (1 - aLum);
             const shade = clamp(raw < 1 ? lift + (1 - lift) * raw : raw, shadowFloor, 1.9);
@@ -348,9 +370,9 @@ export function createCanvasRenderer() {
             const ombre = (shadowGain ? 1 - shadowGain * shadow[index0] : 1)
               * Math.min(light.lightMax, (highlightGain ? 1 + highlightGain * lumiere[index0] : 1)
                 * (midGain ? 1 + midGain * mid[index0] : 1));
-            const gainR = softenGain(shade * tintR * exposure * ombre, albedoMean / 255);
-            const gainG = softenGain(shade * tintG * exposure * ombre, albedoMean / 255);
-            const gainB = softenGain(shade * tintB * exposure * ombre, albedoMean / 255);
+            const gainR = lightLayer?exposure*tintR:softenGain(shade * tintR * exposure * ombre, albedoMean / 255);
+            const gainG = lightLayer?exposure*tintG:softenGain(shade * tintG * exposure * ombre, albedoMean / 255);
+            const gainB = lightLayer?exposure*tintB:softenGain(shade * tintB * exposure * ombre, albedoMean / 255);
 
             // Relief : le gradient de la tuile fait office de normale. Les
             // joints et les chanfreins prennent la lumière, ce qui suffit à
@@ -364,17 +386,17 @@ export function createCanvasRenderer() {
             // rendent la même image.
             const footprint = major / perMeter;
             const near = clamp(0.006 / (footprint + 0.003), 0, 1);
-            const bump = 1 + (nu * lightU + nv * lightV) * reliefGain * near;
+            const bump = DIAGNOSTIC_RENDER && config.diagnosticNeutral ? 1 : 1 + (nu * lightU + nv * lightV) * reliefGain * near;
 
             // Rugosité locale (canal 2 du relief) : une veine ouverte renvoie
             // moins la lumière qu'un nœud verni.
             let specular = 0;
-            if (glossGain > 0) {
+            if (glossGain > 0 && !lightLayer) {
               const rough = accR[2] / 255;
               specular = gloss[index0] * glossGain * (1 - rough) * near;
             }
 
-            const factor = clamp(bump, 0.55, 1.6) * lit[3];
+            const factor = clamp(bump, 0.55, 1.6) * (lightLayer?1:lit[3]);
             // Genou doux sur les hautes lumières : dans une tache de soleil,
             // un simple écrêtage à 255 efface le bois et laisse un aplat
             // blanc. Au-delà de 219, on comprime au lieu de couper.
@@ -398,6 +420,10 @@ export function createCanvasRenderer() {
               bb = clampByte(gris + (bb - gris) * saturation);
             }
 
+            if(DIAGNOSTIC_RENDER && config.diagnosticUnlit===true){r=acc[0];gg=acc[1];bb=acc[2];}
+
+            if(DIAGNOSTIC_RENDER && config.diagnosticFlat===true){r=.74*255*flatSeam;gg=.71*255*flatSeam;bb=.65*255*flatSeam;}
+
             // Écriture : un bloc px × px en rendu allégé, chaque pixel gardant
             // sa propre couverture pour que les bords restent nets.
             for (let oy = 0; oy < px && y + oy < box.y1; oy += 1) {
@@ -405,19 +431,29 @@ export function createCanvasRenderer() {
               for (let ox = 0; ox < px && x + ox < box.x1; ox += 1) {
                 const j = row + x + ox;
                 if (labels[j] !== label) continue;
-                let localCover = coverage[j] / 255;
-                if (occlusion) localCover *= 1 - occlusion[j] / 255;
+                const sharp=ignoreForeground?0:(occlusion?.[j]||0)/255;
+                let localCover=(coverage[j]?contactMaps.soft[j]:0)*(1-sharp);
                 if (localCover <= 0.004) continue;
                 const q = j * 4;
-                out[q] = src[q] + (r - src[q]) * localCover;
-                out[q + 1] = src[q + 1] + (gg - src[q + 1]) * localCover;
-                out[q + 2] = src[q + 2] + (bb - src[q + 2]) * localCover;
+                const mode=DIAGNOSTIC_RENDER?(config.diagnosticCompositeMode||(config.diagnosticUnlit?4:0)):0;
+                const layer=mode===4?1:sampleLight(lightLayer,x+ox,y+oy,width,height);
+                const contact=ignoreForeground?0:contactMaps.contact[j];
+                const shadowFactor=mode===4||mode===5?1:1-.45*contact*.45;
+                out[q] = src[q] + (r*layer*shadowFactor - src[q]) * localCover;
+                out[q + 1] = src[q + 1] + (gg*layer*shadowFactor - src[q + 1]) * localCover;
+                out[q + 2] = src[q + 2] + (bb*layer*shadowFactor - src[q + 2]) * localCover;
               }
             }
           }
         }
       });
 
+      const mode=DIAGNOSTIC_RENDER?surfaces.values().next().value?.config?.diagnosticCompositeMode||0:0;
+      if([1,2,3,6].includes(mode))for(let j=0;j<width*height;j++){
+        const x=j%width,y=Math.floor(j/width);
+        const v=mode===1?masks.coverage[j]/255:mode===2?(occlusion?.[j]||0)/255:mode===3?sampleLight(lightLayer,x,y,width,height)/1.8:contactMaps.contact[j];
+        out[j*4]=out[j*4+1]=out[j*4+2]=v*255;out[j*4+3]=255;
+      }
       return true;
     },
   };

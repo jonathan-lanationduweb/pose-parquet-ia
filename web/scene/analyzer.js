@@ -54,6 +54,9 @@ export async function analyzeScene(context = {}, strategy) {
 
 const cache = new Map();
 
+/** Explicit catalogue reselection revalidates data; product changes do not. */
+export function invalidateSceneCache(sceneId, base='') { cache.delete(`${base}|${sceneId}`); }
+
 /** Manifeste des pièces d'exemple. */
 export async function loadSceneIndex(base = '') {
   if (!cache.has('__index__')) {
@@ -64,10 +67,22 @@ export async function loadSceneIndex(base = '') {
       // minutes par l'hébergeur suffit à faire disparaître une scène qu'on
       // vient d'ajouter — et un lien profond vers elle tombe dans le vide.
       // La réponse est de quelques kilo-octets et revient en 304.
-      fetch(`${base}data/scenes/index.json`, { cache: 'no-cache' }).then((response) => {
+      // Depuis le 12 octobre 2026 : `data/rooms.json`, la bibliothèque que
+      // lit aussi la galerie. Une seule liste de scènes ; l'ancien
+      // `scenes/index.json` en faisait une seconde, à tenir à la main.
+      fetch(`${base}data/rooms.json`, { cache: 'no-cache' }).then((response) => {
         if (!response.ok) throw new Error('Pièces d’exemple indisponibles');
         return response.json();
-      })
+      }).then((m) => ({
+        scenes: (m.scenes || []).map((s) => ({
+          id: s.id,
+          label: s.name,
+          file: s.image,
+          thumb: s.thumbnail,
+          geometryStatus: s.calibration && s.calibration.status === 'validated' ? 'validated' : 'experimental',
+          visualStatus: s.renderReady ? 'validated' : 'experimental',
+        })),
+      }))
     );
   }
   return cache.get('__index__');
@@ -183,9 +198,18 @@ registerAnalyzer('precalibrated', async ({ sceneId, base = '' }) => {
   if (!cache.has(key)) {
     cache.set(
       key,
-      fetch(`${base}data/scenes/${sceneId}.json`).then(async (response) => {
+      (async () => {
+        // Only the catalogue strategy can resolve trusted editorial review data.
+        // A static-only host retains its baseline scene when the API is absent.
+        try {
+          const api = await fetch(`/v1/demo-scenes/${encodeURIComponent(sceneId)}`, {cache:'no-store'});
+          if (api.ok) return api;
+        } catch { /* Static deployment: baseline below. */ }
+        return fetch(`${base}data/scenes/${sceneId}.json`, {cache:'no-cache'});
+      })().then(async (response) => {
         if (!response.ok) throw new Error(`Pièce « ${sceneId} » introuvable`);
-        return normalizeScene({ ...(await response.json()), source: 'precalibrated' });
+        const raw = await response.json();
+        return {...normalizeScene({...raw, source:'precalibrated'}), skirtingReview:raw.skirtingReview || {source:'baseline',reason:'static_baseline'}};
       })
     );
   }

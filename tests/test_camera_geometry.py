@@ -214,3 +214,59 @@ def test_la_plausibilite_est_rapportee() -> None:
     pw = p.plausibility["projectedPlankWidthPx"]
     assert pw["near"] > pw["mid"] > pw["far"] > 0, "la lame rétrécit vers le fond"
     assert p.plausibility["depthOverWidth"] == pytest.approx(p.meters[1] / p.meters[0], rel=0.02)
+
+
+def test_vp_inlier_indices_refer_to_original_segments() -> None:
+    # Deliberately interleave excluded verticals before each useful segment.
+    segments = []
+    for i in range(10):
+        segments.append(Segment(100+i*10, 0, 100+i*10, 700))
+        x,y=100+i*65,600+i*7
+        segments.append(Segment(x,y,x+(620-x)*.4,y+(270-y)*.4))
+    points=find_vanishing_points(segments,W,H)
+    assert points
+    for point in points:
+        assert all(i%2==1 for i in point.inliers)
+        for i in point.inliers:
+            line=segments[i].line
+            assert abs(line @ np.array([point.x,point.y,1.]))<1e-5
+
+
+def test_measured_top_down_horizon_above_image_is_retained() -> None:
+    image=_piece_synthetique(f=760.0,horizon_y=-45.0,pan_deg=28)
+    camera=estimate_camera(image)
+    assert camera.selected_pair is not None
+    assert camera.horizon is not None and camera.horizon<0
+    p=estimate_perspective(_sol_trapeze(y_fond=220,vy=-45),image_rgb=image)
+    assert p.horizon<0
+    assert p.focal_source=='vanishing-points'
+
+
+def test_camera_contract_keeps_exact_focal_and_crop_principal() -> None:
+    from app.schemas.scene_data import Camera
+
+    legacy = Camera.model_validate({"horizon": .4, "fovDeg": 71.1})
+    assert legacy.focal_px is None and legacy.principal_point is None
+    camera = Camera.model_validate({"focalPx": 723.123, "principalPoint": {"x": .44, "y": .51}})
+    encoded = camera.model_dump(by_alias=True, exclude_none=True)
+    assert encoded["focalPx"] == 723.123
+    assert encoded["principalPoint"] == {"x": .44, "y": .51}
+
+
+def test_photo_portrait_la_focale_a_priori_se_rapporte_au_grand_cote(monkeypatch) -> None:
+    """Photo verticale de téléphone : l'a priori suit le grand côté (comme
+    l'EXIF 35 mm), sinon la focale est celle d'un ultra grand-angle et les
+    lames s'étirent vers la caméra."""
+    from app.services.camera_geometry import focal_prior_px
+
+    pw, ph = 800, 1200
+    m = np.zeros((ph, pw), dtype=bool)
+    for y in range(820, ph):
+        t = (y - 500.0) / (ph - 500.0)
+        m[y, max(0, int(pw / 2 - 0.6 * pw * t)): min(pw, int(pw / 2 + 0.6 * pw * t))] = True
+    p = estimate_perspective(m)
+    assert p is not None and p.focal_source == "prior"
+    assert p.focal_px == pytest.approx(FOCAL_PRIOR_RATIO * ph, rel=1e-3)
+    assert focal_prior_px(W, H) == pytest.approx(FOCAL_PRIOR_RATIO * W)
+    monkeypatch.setenv("PPAI_FOCAL_PRIOR_LONG_SIDE_V1", "0")
+    assert focal_prior_px(pw, ph) == pytest.approx(FOCAL_PRIOR_RATIO * pw)

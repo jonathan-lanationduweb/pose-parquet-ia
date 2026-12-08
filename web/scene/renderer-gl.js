@@ -1,3 +1,8 @@
+import { COMPOSITE_FRAGMENT, CONTACT_DEFAULTS } from './contact-compositor.js';
+import { devDiagnosticsAllowed } from './dev-flags.js';
+import { METRIC_VERTEX_GLSL, projectionRuntime, floorQuad } from './metric-runtime.js';
+import { physicalPattern, PHYSICAL_PATTERN_GLSL, METRIC_CELL_GLSL, METRIC_JOINT_GLSL } from './world-pattern.js';
+import { releve } from '../utils/perf.js';
 /**
  * Moteur de rendu — WebGL 2, sans bibliothèque.
  *
@@ -29,19 +34,19 @@ import { zoneTransform, tileLight } from './geometry.js';
 import { albedoMeanLuma, exposureScale } from './shading.js';
 import { TILE_METERS, patternProfile, motifPeriode } from './texture.js';
 
-const VERTEX = `#version 300 es
-in vec2 aUnit;
-uniform mat3 uQuad;      // carré unité → pixels image
-uniform vec2 uViewport;
-void main() {
-  vec3 p = uQuad * vec3(aUnit, 1.0);
-  vec2 pix = p.xy / p.z;
-  gl_Position = vec4(pix.x / uViewport.x * 2.0 - 1.0, 1.0 - pix.y / uViewport.y * 2.0, 0.0, 1.0);
-}`;
+const DIAGNOSTIC_RENDER = devDiagnosticsAllowed();
+const VERTEX = METRIC_VERTEX_GLSL;
 
 const FRAGMENT = `#version 300 es
 precision highp float;
 out vec4 outColor;
+in vec2 vFloorMeters;
+in vec3 vSourceProjection;
+uniform bool uMetric;
+uniform bool uHasLightLayer;
+${DIAGNOSTIC_RENDER ? 'uniform bool uDiagnosticFlat; uniform bool uDiagnosticUnlit; uniform bool uDiagnosticNeutral; uniform bool uDiagnosticForegroundOff;' : ''}
+uniform mat4 uSourceViewProj;
+uniform vec3 uFloorOrigin,uFloorAxisU,uFloorAxisV;
 
 uniform sampler2D uMask;      // R = zone, G = couverture, B = occlusion
 uniform sampler2D uAlbedo;    // tuile de bois, mipmaps + anisotrope
@@ -54,6 +59,16 @@ uniform mat3  uInverse;     // pixels image → carré unité
 uniform vec2  uMeters;      // largeur, profondeur réelles du plan
 uniform vec2  uOrigin;      // décalage de la trame, en mètres
 uniform vec2  uRot;         // cos, sin de l'orientation du motif
+uniform int uPatternType;
+uniform float uBoardWidth;
+uniform float uBoardLength;
+uniform float uBoardGap;
+uniform float uJointWidth;
+uniform float uFloorAngle;
+uniform float uChevronAngle;
+uniform vec2 uPatternOffset;
+uniform float uVariationStrength;
+#define uPhysical vec4((uBoardWidth+uBoardGap)/4.8,uBoardLength/4.8,uChevronAngle,float(uPatternType))
 uniform float uTileMeters;  // mètres couverts par une tuile
 uniform float uRowsPerTile; // rangées de lames dans une tuile
 uniform float uJitter;      // amplitude du décalage par rangée, 0 = aucun
@@ -113,6 +128,8 @@ vec4 lameBaton(vec2 p, vec2 wl) {
 // exposition CONSTANTE par tuile, qui posait une marche de luminance a chaque
 // raccord (la bande horizontale de la revue). Meme hachage que le moteur
 // Canvas : pas de sin(), dont la precision differe entre float32 et float64.
+${PHYSICAL_PATTERN_GLSL.replace(/uniform vec4 uPhysical;[^\n]*/, "")}
+${METRIC_CELL_GLSL}${METRIC_JOINT_GLSL}
 float hacheSol(vec2 c) {
   float t = c.x * 0.7548776662 + c.y * 0.5698402910;
   return fract(t * t * 0.6180339887 + t);
@@ -132,27 +149,44 @@ void main() {
   // gl_FragCoord a son origine en bas ; l'image, en haut.
   vec2 pix = vec2(gl_FragCoord.x, uViewport.y - gl_FragCoord.y);
   vec2 texel = pix / uViewport;
+  if(uMetric){
+    vec3 world=uFloorOrigin+vFloorMeters.x*uFloorAxisU+vFloorMeters.y*uFloorAxisV;
+    vec4 source=uSourceViewProj*vec4(world,1.0);
+    texel=vec2(source.x/source.w*.5+.5,.5-source.y/source.w*.5);
+  }
   vec4 mask = texture(uMask, texel);
 
   // Chaque zone ne peint que les pixels qui lui appartiennent : les
   // quadrilatères de perspective peuvent donc se recouvrir librement sans que
   // les zones se repeignent l'une l'autre.
   if (abs(mask.r * 255.0 - uLabel) > 0.5) discard;
-  float cover = mask.g * (1.0 - mask.b);
+  float cover = 1.0; // Independent floor layer; exclusion/feather belongs to final compositor.
   if (cover <= 0.004) discard;
 
-  vec3 n = uInverse * vec3(pix, 1.0);
-  if (abs(n.z) < 1e-8) discard;
-  vec2 floorM = (n.xy / n.z) * uMeters + uOrigin;
-
+  vec2 floorM;
+  if (uMetric) floorM = vFloorMeters + uPatternOffset;
+  else {
+    vec3 n = uInverse * vec3(pix, 1.0);
+    if (abs(n.z) < 1e-8) discard;
+    floorM = (n.xy / n.z) * uMeters + uOrigin;
+  }
   // L'orientation du motif est appliquée dans le plan du sol, jamais dans
   // l'image : les chevrons d'un Point de Hongrie appartiennent au sol et
   // fuient avec lui.
   vec2 rotated = vec2(
-    floorM.x * uRot.x - floorM.y * uRot.y,
-    floorM.x * uRot.y + floorM.y * uRot.x
+    floorM.x * cos(uFloorAngle) - floorM.y * sin(uFloorAngle),
+    floorM.x * sin(uFloorAngle) + floorM.y * cos(uFloorAngle)
   );
   vec2 uv = rotated / uTileMeters;
+  vec2 uvDerivative = uv;
+  ${DIAGNOSTIC_RENDER ? `if(uDiagnosticFlat&&uMetric){
+    MetricBoard flatCell=metricBoard(uvDerivative*4.8);
+    // One SOURCE-pixel guide along the real metric cell edges, DEV only.
+    float aa=max(fwidth(flatCell.jointDistance),0.000001);
+    float guide=1.0-smoothstep(aa*0.25,aa*0.9,flatCell.jointDistance);
+    outColor=vec4(mix(vec3(0.74,0.71,0.65),vec3(0.27),guide),cover);return;
+  }` : ''}
+  uv = physicalPatternUV(uv);
 
   // Rupture de périodicité, rangée par rangée.
   //
@@ -205,9 +239,15 @@ void main() {
   // par rangée, mais il saute d'une rangée à l'autre. Laisser le GPU dériver
   // 'uvLu' lui ferait lire un saut à chaque changement de rangée et choisir un
   // mipmap absurde — une ligne floue apparaîtrait à chaque joint de lame.
-  vec3 albedo = textureGrad(uAlbedo, uvLu, dFdx(uv), dFdy(uv)).rgb;
-  albedo *= varLame.x * vec3(1.0 + varLame.y, 1.0, 1.0 - varLame.y);
-  vec3 relief = textureGrad(uReliefMap, uvLu, dFdx(uv), dFdy(uv)).rgb;
+  vec3 albedo = textureGrad(uAlbedo, uvLu, dFdx(uvDerivative), dFdy(uvDerivative)).rgb;
+  albedo *= mix(1.0,varLame.x,uVariationStrength) * vec3(1.0+varLame.y*uVariationStrength,1.0,1.0-varLame.y*uVariationStrength);
+  if(uMetric){
+    MetricBoard cell=metricBoard(uvDerivative*4.8);
+    float footprint=max(length(dFdx(uvDerivative*4.8)),length(dFdy(uvDerivative*4.8)));
+    float seam=metricJointShade(cell.jointDistance,footprint,max(uJointWidth,uBoardGap),max(fwidth(cell.jointDistance),0.0000001));
+    albedo*=seam;
+  }
+  vec3 relief = textureGrad(uReliefMap, uvLu, dFdx(uvDerivative), dFdy(uvDerivative)).rgb;
 
   // Taille du pixel au sol, en mètres : sert à estomper le relief au loin,
   // où un chanfrein de 2 mm ne peut plus être qu'un bruit.
@@ -232,6 +272,7 @@ void main() {
   // Variation lente d'exposition, continue, sur des cellules de 1,6 m de sol.
   albedo *= 1.0 + uRepeatVar * (bruitSol(floorM / 1.6) - 0.5) * 2.0;
 
+  ${DIAGNOSTIC_RENDER ? 'if(uDiagnosticNeutral){albedo=vec3(0.55);relief=vec3(0.5,0.5,1.0);} if(uDiagnosticUnlit){outColor=vec4(clamp(albedo,0.0,1.0),cover);return;}' : ''}
   float aLum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
 
   vec4 lit = texture(uShading, texel);
@@ -270,6 +311,7 @@ void main() {
   // en LUMINANCE, bornees ensemble : le bois doit rester visible dessous.
   gain *= min(uLightMax, (1.0 + uHighlight * residu.b) * (1.0 + uMidLight * residu.a));
 
+  if(uHasLightLayer)gain=vec3(uExposure)*mix(vec3(1.0),uLightTint,uTint); // Preserve global exposure/tint, replace spatial gain.
   vec3 lightOver = max(gain - 1.0, vec3(0.0));
   float lightHeadroom = clamp(0.86 / max(uAlbedoMean, 0.05) - 1.0, 0.08, 0.55);
   gain = min(gain, vec3(1.0)) + lightHeadroom * lightOver / (vec3(lightHeadroom) + lightOver);
@@ -278,7 +320,7 @@ void main() {
   float bump = clamp(1.0 + dot(slope, uLight) * uReliefGain * near, 0.55, 1.6);
 
   float specular = 0.0;
-  if (uGlossGain > 0.0) {
+  if (uGlossGain > 0.0 && !uHasLightLayer) {
     specular = residu.r * uGlossGain * (1.0 - relief.b) * near;
   }
 
@@ -289,7 +331,7 @@ void main() {
   // ne fait pas briller le bois, il le delave. Mesure : la saturation du sol
   // rendu tombait a 0,25 la ou la photo d'origine tenait 0,63.
   vec3 teinteReflet = mix(albedo, vec3(0.82, 0.80, 0.76), 0.30);
-  vec3 color = albedo * gain * (bump * lit.a) + teinteReflet * specular * (0.35 + 0.65 * aLum);
+  vec3 color = albedo * gain * (bump * (uHasLightLayer?1.0:lit.a)) + teinteReflet * specular * (0.35 + 0.65 * aLum);
 
   // Genou doux sur les hautes lumières. Dans une tache de soleil, un simple
   // écrêtage à 1 efface le bois : la zone devient un aplat blanc. Ici les
@@ -310,10 +352,6 @@ void main() {
 const BLIT_VERTEX = `#version 300 es
 in vec2 aPos; out vec2 vUv;
 void main() { vUv = vec2(aPos.x, 1.0 - aPos.y); gl_Position = vec4(aPos * 2.0 - 1.0, 0.0, 1.0); }`;
-
-const BLIT_FRAGMENT = `#version 300 es
-precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uTex;
-void main() { o = vec4(texture(uTex, vUv).rgb, 1.0); }`;
 
 function compile(gl, type, source) {
   const shader = gl.createShader(type);
@@ -397,10 +435,10 @@ export function createGlRenderer() {
   }
 
   let prog;
-  let blit;
+  let composite;
   try {
     prog = link(gl, VERTEX, FRAGMENT);
-    blit = link(gl, BLIT_VERTEX, BLIT_FRAGMENT);
+    composite = link(gl, BLIT_VERTEX, COMPOSITE_FRAGMENT);
   } catch (error) {
     console.warn('[visualiseur] WebGL refusé, retour au moteur Canvas.', error);
     shared = false;
@@ -409,6 +447,8 @@ export function createGlRenderer() {
 
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   const anisotropy = aniso ? Math.min(16, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+  const maxTextureSize=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const sampling={mipmaps:true,anisotropy};let materialSide=0;
 
   const uniforms = (program, names) => {
     const map = {};
@@ -418,14 +458,14 @@ export function createGlRenderer() {
     return map;
   };
   const u = uniforms(prog, [
-    'uQuad', 'uViewport', 'uInverse', 'uMeters', 'uOrigin', 'uRot', 'uTileMeters',
+    'uDiagnosticFlat', 'uDiagnosticUnlit', 'uDiagnosticNeutral', 'uDiagnosticForegroundOff', 'uMetric', 'uViewProj', 'uSourceViewProj', 'uFloorOrigin', 'uFloorAxisU', 'uFloorAxisV', 'uPatternType','uBoardWidth','uBoardLength','uBoardGap','uJointWidth','uFloorAngle','uChevronAngle','uPatternOffset','uVariationStrength','uSourceBoard', 'uQuad', 'uViewport', 'uInverse', 'uMeters', 'uOrigin', 'uRot', 'uTileMeters',
     'uRowsPerTile', 'uJitter',
     'uLabel', 'uLight', 'uStrength', 'uAmbient', 'uTint', 'uReliefGain', 'uGlossGain',
     'uGamma', 'uExposure', 'uMicro', 'uAlbedoMean', 'uSaturation', 'uShadowFloor', 'uRepeatVar',
     'uLightTint', 'uShadowGain', 'uHighlight', 'uChevron', 'uBaton', 'uMidLight', 'uLightMax',
-    'uMask', 'uAlbedo', 'uReliefMap', 'uShading', 'uGloss',
+    'uHasLightLayer', 'uMask', 'uAlbedo', 'uReliefMap', 'uShading', 'uGloss',
   ]);
-  const uBlit = uniforms(blit, ['uTex']);
+  const uComposite=uniforms(composite,['uPhoto','uFloorRender','uFloorMask','uOccluderMask','uLightLayer','uImageSize','uTexel','uFeatherPx','uContactShadowStrength','uContactShadowSpread','uDebug','uForegroundOff']);
 
   const quadBuffer = (program, attribute) => {
     const vao = gl.createVertexArray();
@@ -440,7 +480,27 @@ export function createGlRenderer() {
     return vao;
   };
   const vao = quadBuffer(prog, 'aUnit');
-  const blitVao = quadBuffer(blit, 'aPos');
+  const compositeVao=quadBuffer(composite,'aPos');
+  const floorFramebuffer=gl.createFramebuffer();
+  const metricQuads = new Map();
+  const geometryStats = { quadBuilds: 0, metricDraws: 0 };
+  const clearMetricQuads = () => {
+    for (const q of metricQuads.values()) { gl.deleteBuffer(q.buffer); gl.deleteVertexArray(q.vao); }
+    metricQuads.clear();
+  };
+  function metricQuadFor(zone, runtime) {
+    const cached = metricQuads.get(zone);
+    if (cached?.projection === zone.plane.projection) return cached;
+    if (cached) { gl.deleteBuffer(cached.buffer); gl.deleteVertexArray(cached.vao); }
+    const vao = gl.createVertexArray(), buffer = gl.createBuffer();
+    gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, floorQuad(runtime.source, runtime.floor), gl.STATIC_DRAW);
+    const attribute = gl.getAttribLocation(prog, 'aFloorPosition');
+    gl.enableVertexAttribArray(attribute);gl.vertexAttribPointer(attribute, 2, gl.FLOAT, false, 0, 0);
+    const result = { vao, buffer, projection: zone.plane.projection };
+    metricQuads.set(zone, result);geometryStats.quadBuilds++;
+    return result;
+  }
 
   const makeTexture = (unit, { filter = gl.NEAREST, wrap = gl.CLAMP_TO_EDGE, mips = false } = {}) => {
     const texture = gl.createTexture();
@@ -448,9 +508,9 @@ export function createGlRenderer() {
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? (sampling.mipmaps?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR) : filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mips ? gl.LINEAR : filter);
-    if (mips && aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, anisotropy);
+    if (mips && aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, sampling.anisotropy);
     return { texture, unit, mips };
   };
 
@@ -461,6 +521,10 @@ export function createGlRenderer() {
     relief: makeTexture(3, { wrap: gl.REPEAT, mips: true }),
     shading: makeTexture(4, { filter: gl.LINEAR }),
     gloss: makeTexture(5, { filter: gl.LINEAR }),
+    floorRender: makeTexture(6),
+    floorMask: makeTexture(7),
+    occluderMask: makeTexture(8),
+    lightLayer: makeTexture(9,{filter:gl.LINEAR}),
   };
 
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -471,16 +535,25 @@ export function createGlRenderer() {
     if (slot.mips) gl.generateMipmap(gl.TEXTURE_2D);
   };
 
+  let hasLightLayer=false;
   let size = { width: 0, height: 0 };
   let maskBytes = null;
   let residualBytes = null;
   let currentMaterial = null;
+  const gpuMatieres = new Map();
+  const GPU_MATIERES_MAX = 4;
   const noResidual = new Uint8Array([0, 0, 0, 0]);
 
   shared = {
     backend: 'webgl2',
+    get geometryStats() { return { ...geometryStats }; },
     canvas,
     anisotropy,
+    get qualityInfo(){return {backend:'WebGL2',maxTextureSize,framebuffer:{...size,format:'RGBA8'},mipmaps:sampling.mipmaps,anisotropy:sampling.anisotropy,maxAnisotropy:anisotropy,textureSide:materialSide,mipLevels:materialSide?Math.floor(Math.log2(materialSide))+1:0,photoFilter:'NEAREST 1:1 source raster',materialFilter:sampling.mipmaps?'LINEAR_MIPMAP_LINEAR':'LINEAR'};},
+    setSampling(options={}){
+      sampling.mipmaps=options.mipmaps!==false;sampling.anisotropy=Math.max(1,Math.min(anisotropy,Number(options.anisotropy)||anisotropy));
+      for(const pair of gpuMatieres.values())for(const slot of[pair.albedo,pair.relief]){gl.activeTexture(gl.TEXTURE0+slot.unit);gl.bindTexture(gl.TEXTURE_2D,slot.texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,sampling.mipmaps?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,sampling.anisotropy);}
+    },
 
     resize(width, height) {
       if (size.width === width && size.height === height) return;
@@ -490,9 +563,15 @@ export function createGlRenderer() {
       maskBytes = new Uint8Array(width * height * 4);
       residualBytes = new Uint8Array(width * height * 4);
       currentMaterial = null;
+      upload(tex.floorRender,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,width,height,null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,floorFramebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex.floorRender.texture,0);
+      if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Floor render target incomplete');
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     },
 
     setPhoto(imageData) {
+      clearMetricQuads();
       this.resize(imageData.width, imageData.height);
       upload(tex.photo, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, imageData.width, imageData.height, imageData.data);
     },
@@ -509,6 +588,14 @@ export function createGlRenderer() {
         maskBytes[p + 3] = 255;
       }
       upload(tex.mask, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, size.width, size.height, maskBytes);
+      upload(tex.floorMask,gl.R8,gl.RED,gl.UNSIGNED_BYTE,size.width,size.height,new Uint8Array(coverage));
+      upload(tex.occluderMask,gl.R8,gl.RED,gl.UNSIGNED_BYTE,size.width,size.height,occlusion?new Uint8Array(occlusion):new Uint8Array(labels.length));
+    },
+
+    setLightLayer(layer) {
+      hasLightLayer=Boolean(layer);
+      const rgba=layer?.rgba||new Float32Array([1,1,1,1]);
+      upload(tex.lightLayer,gl.RGBA16F,gl.RGBA,gl.HALF_FLOAT,layer?.width||1,layer?.height||1,toHalf(rgba));
     },
 
     setShading(shading) {
@@ -536,12 +623,45 @@ export function createGlRenderer() {
       upload(tex.gloss, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, w, h, octets);
     },
 
-    /** Cartes du matériau. Les mipmaps sont fabriquées par le GPU. */
+    /**
+     * Cartes du matériau. Les mipmaps sont fabriquées par le GPU.
+     *
+     * Les matières récentes GARDENT leurs textures : revenir à un produit déjà
+     * vu ne renvoie pas 2 × 6,5 Mo au GPU ni ne refait ses mipmaps, on
+     * rattache seulement ses deux textures aux unités 2 et 3. Quatre
+     * matières au plus (≈ 70 Mo de mémoire vidéo avec les mipmaps).
+     */
     setMaterial(id, maps) {
-      if (currentMaterial === id) return;
-      const side = maps.albedo[0].size;
-      upload(tex.albedo, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, side, side, maps.albedo[0].data);
-      upload(tex.relief, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, side, side, maps.relief[0].data);
+      materialSide=maps.albedo[0].size;if (currentMaterial === id) return;
+      const uploadedAt=performance.now();
+      let paire = gpuMatieres.get(id);
+      if (paire) {
+        gpuMatieres.delete(id);
+        gpuMatieres.set(id, paire);
+ // le plus récent en dernier
+      } else {
+        if (gpuMatieres.size >= GPU_MATIERES_MAX) {
+          const [vieuxId, vieux] = gpuMatieres.entries().next().value;
+          gpuMatieres.delete(vieuxId);
+          gl.deleteTexture(vieux.albedo.texture);
+          gl.deleteTexture(vieux.relief.texture);
+        }
+        paire = {
+          albedo: makeTexture(tex.albedo.unit, { wrap: gl.REPEAT, mips: true }),
+          relief: makeTexture(tex.relief.unit, { wrap: gl.REPEAT, mips: true }),
+        };
+        const side = maps.albedo[0].size;materialSide=side;
+        upload(paire.albedo, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, side, side, maps.albedo[0].data);
+        upload(paire.relief, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, side, side, maps.relief[0].data);
+        gpuMatieres.set(id, paire);
+        releve('GPU.material.upload',performance.now()-uploadedAt);
+      }
+      tex.albedo = paire.albedo;
+      tex.relief = paire.relief;
+      gl.activeTexture(gl.TEXTURE0 + paire.albedo.unit);
+      gl.bindTexture(gl.TEXTURE_2D, paire.albedo.texture);
+      gl.activeTexture(gl.TEXTURE0 + paire.relief.unit);
+      gl.bindTexture(gl.TEXTURE_2D, paire.relief.texture);
       currentMaterial = id;
     },
 
@@ -549,23 +669,19 @@ export function createGlRenderer() {
      * Peint la scène : la photo, puis chaque zone de la plus lointaine à la
      * plus proche. Chaque zone n'écrit que ses propres pixels.
      */
-    draw({ scene, masks, surfaces, lightDir, shading }) {
+    draw({ scene, masks, surfaces, lightDir, shading,sourceSize=null }) {
       const { width, height } = size;
       gl.viewport(0, 0, width, height);
       gl.disable(gl.DEPTH_TEST);
 
-      // Fond : la photo, à l'identique.
+      // Material pass in the source image domain, separate from final compositing.
+      gl.bindFramebuffer(gl.FRAMEBUFFER,floorFramebuffer);
       gl.disable(gl.BLEND);
-      gl.useProgram(blit);
-      gl.bindVertexArray(blitVao);
-      gl.uniform1i(uBlit.uTex, tex.photo.unit);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(prog);
       gl.bindVertexArray(vao);
       gl.uniform2f(u.uViewport, width, height);
+      gl.uniform1i(u.uHasLightLayer,hasLightLayer?1:0);
       gl.uniform1i(u.uMask, tex.mask.unit);
       gl.uniform1i(u.uAlbedo, tex.albedo.unit);
       gl.uniform1i(u.uReliefMap, tex.relief.unit);
@@ -593,19 +709,29 @@ export function createGlRenderer() {
         const transform = zoneTransform(zone, width, height);
         if (!transform) return;
 
-        // On rastérise la **boîte du masque**, pas le quadrilatère du plan.
-        // Le plan est un repère : il donne la fuite et l'échelle, et il est
-        // fréquent que le sol visible le dépasse — un mur qui rentre, un
-        // angle qui déborde du cadre. Se limiter au quadrilatère laissait
-        // justement des bandes de sol d'origine sur les côtés.
+        // Legacy comparison uses the mask box. The metric path below uses
+        // the floor/frustum world quad, independent of the mask contour.
         const rect = rectMatrix(box);
 
         const config = surface.config;
+        if(DIAGNOSTIC_RENDER){gl.uniform1i(u.uDiagnosticFlat,config.diagnosticFlat===true?1:0);gl.uniform1i(u.uDiagnosticForegroundOff,config.diagnosticForegroundOff===true?1:0);gl.uniform1i(u.uDiagnosticUnlit,config.diagnosticUnlit===true?1:0);gl.uniform1i(u.uDiagnosticNeutral,config.diagnosticNeutral===true?1:0);}
         const angle = ((config.angle || 0) + zone.plane.rotationDeg) * (Math.PI / 180);
         const surf = surface.maps.surface;
         const light = tileLight(transform.jac, lightDir, angle);
-        this.setMaterial(`${surface.material.id}|${config.pattern}|${config.width || 'auto'}`, surface.maps);
+        this.setMaterial(`${surface.material.id}|${config.pattern}|${config.width || 'auto'}|${config.plankLength || 'auto'}|${surface.maps.albedo[0].size}|${surface.material.atlas?.version || ''}`, surface.maps);
 
+        const runtime = projectionRuntime(zone.plane, width, height);
+        gl.uniform1i(u.uMetric, runtime ? 1 : 0);
+        if (runtime) {
+          const quad = metricQuadFor(zone, runtime);
+          gl.bindVertexArray(quad.vao);
+          gl.uniformMatrix4fv(u.uViewProj, false, runtime.viewProjection);
+          gl.uniformMatrix4fv(u.uSourceViewProj, false, runtime.sourceViewProjection);
+          gl.uniform3fv(u.uFloorOrigin, runtime.floor.origin);
+          gl.uniform3fv(u.uFloorAxisU, runtime.floor.axisU);
+          gl.uniform3fv(u.uFloorAxisV, runtime.floor.axisV);
+          geometryStats.metricDraws++;
+        } else gl.bindVertexArray(vao);
         gl.uniformMatrix3fv(u.uQuad, false, transpose(rect));
         gl.uniformMatrix3fv(u.uInverse, false, transpose(transform.M));
         gl.uniform2f(u.uMeters, zone.plane.meters.width, zone.plane.meters.depth);
@@ -616,7 +742,19 @@ export function createGlRenderer() {
         // de lames sont indépendantes. Un chevron traverse les rangées, un
         // décalage les briserait.
         const profil = patternProfile(surface.material, config.pattern, config.width || null, config.plankLength || null);
-        const droit = config.pattern === 'lames';
+        const physical = runtime ? physicalPattern(surface.material, config) : null;
+        const gap=surface.material.surfaceFamily==='exterior_deck' ? Number(surface.material.spacingM)||0 : 0;
+        gl.uniform1i(u.uPatternType,physical?.type||0);
+        gl.uniform1f(u.uBoardWidth,physical ? profil.width : 0);
+        gl.uniform1f(u.uBoardLength,physical ? profil.length : 0);
+        gl.uniform1f(u.uBoardGap,gap);
+        gl.uniform1f(u.uJointWidth,config.jointWidth ?? surface.material.jointWidthM ?? .0005);
+        gl.uniform1f(u.uFloorAngle,angle);
+        gl.uniform1f(u.uChevronAngle,physical?.angle||0);
+        gl.uniform2f(u.uPatternOffset,zone.plane.origin.u+(config.patternOffset?.u||0),zone.plane.origin.v+(config.patternOffset?.v||0));
+        gl.uniform1f(u.uVariationStrength,config.variationStrength??1);
+        gl.uniform2f(u.uSourceBoard, physical?.sourceW || 0, physical?.sourceL || 0);
+        const droit = config.pattern === 'lames' && !physical;
         gl.uniform1f(u.uRowsPerTile, droit ? Math.max(1, Math.round(TILE_METERS / profil.width)) : 1);
         gl.uniform1f(u.uJitter, droit ? 1 : 0);
         const periode = motifPeriode(surface.material, config.pattern, config.width || null, config.plankLength || null);
@@ -629,7 +767,7 @@ export function createGlRenderer() {
         // Les deux valeurs qui dependent de la MATIERE, donc de la zone : la
         // moyenne de sa tuile, et l'ecart entre cette moyenne et la lumiere
         // reelle de la piece.
-        const moyenneTuile = albedoMeanLuma(surface.maps);
+        const moyenneTuile = DIAGNOSTIC_RENDER && config.diagnosticNeutral ? .55 : albedoMeanLuma(surface.maps);
         gl.uniform1f(u.uAlbedoMean, moyenneTuile);
         gl.uniform1f(
           u.uExposure,
@@ -643,6 +781,23 @@ export function createGlRenderer() {
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       });
 
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      const compositeStart=performance.now();
+      gl.disable(gl.BLEND);gl.useProgram(composite);gl.bindVertexArray(compositeVao);
+      for(const [name,slot]of [['uPhoto','photo'],['uFloorRender','floorRender'],['uFloorMask','floorMask'],['uOccluderMask','occluderMask'],['uLightLayer','lightLayer']]) {
+        gl.activeTexture(gl.TEXTURE0+tex[slot].unit);gl.bindTexture(gl.TEXTURE_2D,tex[slot].texture);
+        gl.uniform1i(uComposite[name],tex[slot].unit);
+      }
+      gl.uniform2f(uComposite.uImageSize,sourceSize?.width||width,sourceSize?.height||height);
+      gl.uniform1f(uComposite.uTexel,1/Math.max(width,height));
+      gl.uniform1f(uComposite.uFeatherPx,CONTACT_DEFAULTS.featherPx);
+      gl.uniform1f(uComposite.uContactShadowStrength,CONTACT_DEFAULTS.strength);
+      gl.uniform1f(uComposite.uContactShadowSpread,CONTACT_DEFAULTS.spread);
+      const diagnostic=surfaces.values().next().value?.config||{};
+      gl.uniform1i(uComposite.uDebug,DIAGNOSTIC_RENDER?(diagnostic.diagnosticCompositeMode||(diagnostic.diagnosticUnlit?4:0)):0);
+      gl.uniform1i(uComposite.uForegroundOff,DIAGNOSTIC_RENDER&&diagnostic.diagnosticForegroundOff?1:0);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      releve('GPU.composite.submit',performance.now()-compositeStart);
       gl.bindVertexArray(null);
       gl.disable(gl.BLEND);
       return canvas;

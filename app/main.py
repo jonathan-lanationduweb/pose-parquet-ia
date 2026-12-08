@@ -3,12 +3,14 @@
 Le service n'a ni base de données, ni état persistant, ni file d'attente. Il
 reçoit une photo, la mesure, et l'oublie. Cette absence est un choix
 d'architecture, pas un manque : les demandes des utilisateurs seront gérées
-ailleurs (voir docs/architecture.md), et ce service reste un pur analyseur —
-donc réplicable et remplaçable sans migration.
+ailleurs (voir docs/architecture.md). Le transfert QR utilise une boîte temporaire
+en mémoire, expirée après dix minutes : plusieurs workers exigent une affinité de session.
 """
 
+import asyncio
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
 
@@ -18,13 +20,24 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from starlette.types import Scope
 
-from app.api import analyze, health
+from app.api import analyze, demo_scenes, embed, health, kept_photos, photo_transfer, placement
+from app.core.embed import (
+    EMBEDDABLE_PATHS,
+    PUBLIC_MODULE_PREFIX,
+    frame_ancestors,
+    parse_embed_origins,
+)
 from app.core.config import SERVICE_NAME, get_settings
+from app.core.https_only import HttpsOnly, canonical_twin
+from app.core.rate_limit import RateLimit, default_rules, parse_networks
+from app.core.upload_guard import FORM_OVERHEAD, UploadGuard, keep_uploads_in_memory
 from app.core.logging import configure_logging
 from app.services import model_warmup
+from app.services.kept_photos import store_from_settings
 
 #: En-tête de corrélation, posé sur chaque réponse.
 REQUEST_ID_HEADER = "X-Request-ID"
+_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 #: En-têtes posés sur chaque réponse.
 #:
@@ -60,6 +73,9 @@ def create_app() -> FastAPI:
     """Construit l'application. Une fonction, pour que les tests l'isolent."""
     configure_logging()
     settings = get_settings()
+    import cv2
+
+    cv2.setNumThreads(settings.opencv_threads)
 
     # Garde-fou anti bombe de décompression, posé une fois pour le processus :
     # Pillow refuse au-delà, sans quoi un PNG de 40 ko peut réclamer plusieurs
@@ -84,7 +100,18 @@ def create_app() -> FastAPI:
         reglages = get_settings()
         if reglages.experimental_floor and reglages.experimental_floor_warmup:
             model_warmup.start_warmup(reglages.experimental_floor_candidate)
-        yield
+        cleanup = asyncio.create_task(_app.state.photo_transfers.cleanup())
+        purge = asyncio.create_task(_purger_photos_conservees(_app))
+        try:
+            yield
+        finally:
+            cleanup.cancel()
+            purge.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup
+            with suppress(asyncio.CancelledError):
+                await purge
+            _app.state.photo_transfers.items.clear()
 
     app = FastAPI(
         lifespan=cycle_de_vie,
@@ -102,11 +129,40 @@ def create_app() -> FastAPI:
         ),
     )
 
+    # Intégration iframe : liste validée AU DÉMARRAGE (une entrée invalide arrête le service).
+    app.state.embed_origins = parse_embed_origins(settings.embed_origins)
+    politique_cadre = frame_ancestors(app.state.embed_origins) if app.state.embed_origins else None
+
+    app.state.analysis_slots = asyncio.Semaphore(1)
+    # Envois de photos : taille et nombre bornés AVANT lecture, et jamais de fichier temporaire.
+    keep_uploads_in_memory(settings.max_upload_bytes)
+    app.add_middleware(
+        UploadGuard,
+        limits={
+            "/v1/analyze-room": (settings.max_upload_bytes + FORM_OVERHEAD, settings.max_active_uploads),
+            "/v1/placement-constraints": (4 * 1024 * 1024 + FORM_OVERHEAD, settings.max_active_uploads),
+            "/v1/kept-photos": (kept_photos.MAX_BYTES + FORM_OVERHEAD, settings.max_active_uploads),
+        },
+    )
+    # Ajouté après la garde, donc vérifié AVANT elle : quota par personne (adresse IP).
+    if settings.rate_limit:
+        app.add_middleware(
+            RateLimit,
+            rules=default_rules(settings.rate_limit_scale),
+            client_header=settings.rate_limit_client_header,
+            # Validée ici : une adresse mal écrite arrête le service au démarrage.
+            trusted_proxies=[str(n) for n in parse_networks(settings.rate_limit_trusted_proxies)],
+        )
+    app.state.photo_transfers = photo_transfer.TransferStore()
+    # Photos conservées avec consentement : None si l'option est coupée (défaut) ; mal réglée,
+    # le service refuse de démarrer.
+    app.state.kept_photos = store_from_settings(settings, Path(__file__).resolve().parent.parent)
+
     if settings.cors_origin_list:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_origin_list,
-            allow_methods=["GET", "POST"],
+            allow_methods=["GET", "POST", "DELETE"],
             allow_headers=["*"],
         )
 
@@ -119,21 +175,63 @@ def create_app() -> FastAPI:
         Un identifiant fourni par le client est repris tel quel — c'est ce qui
         permet de suivre une requête depuis le front jusqu'ici.
         """
-        request_id = request.headers.get(REQUEST_ID_HEADER) or uuid4().hex[:12]
+        fourni = request.headers.get(REQUEST_ID_HEADER, "")
+        # Repris seulement s'il est court et sans caractère spécial (pas d'injection dans les logs).
+        request_id = fourni if _REQUEST_ID_RE.fullmatch(fourni) else uuid4().hex[:12]
         request.state.request_id = request_id
         response = await call_next(request)
         response.headers[REQUEST_ID_HEADER] = request_id
+        # La page du simulateur, et elle seule, peut être encadrée par les sites de la liste.
+        encadrable = politique_cadre is not None and request.url.path in EMBEDDABLE_PATHS
         for nom, valeur in SECURITY_HEADERS.items():
+            if encadrable and nom == "X-Frame-Options":
+                continue
             response.headers.setdefault(nom, valeur)
+        if encadrable:
+            response.headers["Content-Security-Policy"] = politique_cadre
+        if (
+            politique_cadre is not None
+            and request.url.path.startswith(PUBLIC_MODULE_PREFIX)
+            and request.url.path.endswith(".js")
+        ):
+            response.headers["Access-Control-Allow-Origin"] = "*"
         return response
 
+    # Ajouté en dernier, donc vérifié en PREMIER : un `http://` est redirigé avant tout traitement.
+    # Adresse officielle (www ou non) : validée ici, une valeur invalide arrête le service.
+    if settings.canonical_host:
+        canonical_twin(settings.canonical_host)
+    if settings.force_https or settings.canonical_host:
+        app.add_middleware(
+            HttpsOnly,
+            force_https=settings.force_https,
+            canonical_host=settings.canonical_host,
+            hsts_max_age=settings.hsts_max_age,
+            trusted_proxies=[str(n) for n in parse_networks(settings.rate_limit_trusted_proxies)],
+        )
+
+    app.include_router(demo_scenes.router)
     app.include_router(health.router)
     app.include_router(analyze.router)
+    app.include_router(placement.router)
+    app.include_router(photo_transfer.router)
+    app.include_router(embed.router)
+    app.include_router(kept_photos.router)
 
     if settings.dev_serve_static:
         _monter_fichiers_de_dev(app)
 
     return app
+
+
+async def _purger_photos_conservees(app: FastAPI) -> None:
+    """Suppression automatique des photos conservées arrivées à échéance (au démarrage puis chaque heure)."""
+    while True:
+        store = getattr(app.state, "kept_photos", None)
+        if store is not None:
+            with suppress(OSError):
+                await asyncio.to_thread(store.purge)
+        await asyncio.sleep(3600)
 
 
 class _FichiersDeDev(StaticFiles):

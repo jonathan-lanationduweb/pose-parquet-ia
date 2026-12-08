@@ -1,0 +1,81 @@
+/* Simulateur Parquet — styles strictement limités à .spq-embed (aucune règle globale).
+ * Les !important ne servent qu'à neutraliser les règles génériques des thèmes sur `iframe`
+ * (max-width:100%; height:auto; border…) DANS ce bloc uniquement. */
+.spq-embed {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--spq-mw, 100%);
+  margin: 1.5em auto;
+  clear: both;
+}
+.spq-embed *,
+.spq-embed *::before,
+.spq-embed *::after { box-sizing: border-box; }
+.spq-embed .spq-frame {
+  position: relative;
+  width: 100%;
+  height: var(--spq-h, 720px);
+  border-radius: var(--spq-r, 12px);
+  overflow: hidden;
+  background: #f3efe9;
+  isolation: isolate;
+}
+.spq-embed .spq-frame:fullscreen { height: 100%; border-radius: 0; }
+.spq-embed iframe {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  aspect-ratio: auto !important;
+  background: transparent;
+}
+.spq-embed .spq-status {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+  background: #f3efe9;
+  color: #2b2620;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-align: center;
+}
+.spq-embed.spq-js:not(.spq-loaded) .spq-status { display: flex; }
+.spq-embed .spq-retry,
+.spq-embed .spq-fullscreen {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid #2b2620;
+  border-radius: 999px;
+  background: #fff;
+  color: #2b2620;
+  font: 600 15px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+.spq-embed .spq-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.spq-embed .spq-open { text-decoration: underline; }
+.spq-admin-notice { padding: 12px 16px; border-left: 4px solid #d63638; background: #fcf0f1; }
+@media (max-width: 700px) {
+  .spq-embed { margin: 1em auto; }
+  .spq-embed .spq-frame { height: var(--spq-mh-fallback, 88vh); }
+}
+@supports (height: 1dvh) {
+  @media (max-width: 700px) {
+    .spq-embed .spq-frame { height: var(--spq-mh, 88dvh); }
+  }
+}

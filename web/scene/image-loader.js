@@ -6,40 +6,25 @@
  * canevas local. Aucun envoi réseau.
  */
 
-/** Largeur maximale traitée : au-delà, le rendu coûte cher pour rien. */
-const MAX_WIDTH = 1600;
-const MAX_HEIGHT = 1200;
+import {rasterSize} from './render-resolution.js';
 export const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp'];
-
-/** Charge une image et renvoie un canevas déjà redimensionné. */
+/** Keep the decoded original. Analysis pixels are never used as the master. */
 export function loadImage(src) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => resolve(prepare(img));
-    img.onerror = () => reject(new Error('Image illisible'));
-    img.src = src;
-  });
+ return new Promise((resolve,reject)=>{const img=new Image();img.decoding='async';img.onload=()=>resolve(prepare(img));img.onerror=()=>reject(Error('Image illisible'));img.src=src;});
 }
-
-/** Redimensionne si besoin et renvoie { canvas, width, height }. */
-export function prepare(img) {
-  // Sur un petit écran, on travaille sur une image plus légère : le rendu est
-  // recalculé à chaque réglage, et deux fois moins de pixels, c'est deux fois
-  // moins d'attente. La qualité perçue reste identique à l'affichage.
-  const small = typeof window !== 'undefined' && window.innerWidth < 600;
-  const maxWidth = small ? 1100 : MAX_WIDTH;
-  const maxHeight = small ? 825 : MAX_HEIGHT;
-  const ratio = Math.min(1, maxWidth / img.naturalWidth, maxHeight / img.naturalHeight);
-  const width = Math.round(img.naturalWidth * ratio);
-  const height = Math.round(img.naturalHeight * ratio);
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, width, height);
-  return { canvas, width, height };
+export function resizePrepared(prepared,request={}){
+ const original=prepared.original||prepared.canvas,sourceWidth=prepared.sourceWidth||original.naturalWidth||prepared.width,sourceHeight=prepared.sourceHeight||original.naturalHeight||prepared.height;
+ const size=rasterSize(sourceWidth,sourceHeight,request),canvas=document.createElement('canvas');canvas.width=size.width;canvas.height=size.height;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true,colorSpace:'srgb'});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(original,0,0,size.width,size.height);
+ return {canvas,width:size.width,height:size.height,sourceWidth,sourceHeight,original,resamplingPasses:size.ratio<1?1:0,colorSpace:'srgb',format:'RGBA8',sourceLimited:size.sourceLimited};
+}
+export function prepare(img){
+ const sw=img.naturalWidth||img.width,sh=img.naturalHeight||img.height,dpr=typeof window==='undefined'?1:Math.min(3,window.devicePixelRatio||1);
+ // Retain native small photographs. Large originals are sampled once for this view.
+ const native=Math.max(sw,sh)<=2048;
+ const vw=typeof window==='undefined'?sw:window.innerWidth,vh=typeof window==='undefined'?sh:window.innerHeight;
+ const fit=Math.min(1,vw*dpr/sw,vh*dpr/sh);
+ return resizePrepared({original:img,sourceWidth:sw,sourceHeight:sh},{pixelWidth:native?sw:sw*fit,pixelHeight:native?sh:sh*fit});
 }
 
 /**

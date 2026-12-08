@@ -126,8 +126,8 @@ ok('rien de la photo ne part en stockage',
    d'une iframe et que le fichier ne devait donc rien charger. Le moteur est
    maintenant ici, et un moteur de 3 900 lignes ne se colle pas dans une
    page. Ce qui reste garde, c'est qu'aucun script ne vienne du RESEAU. */
-ok('trois <script> : la page, le moteur local, le tiroir',
-  (html.match(/<script/g) || []).length === 4
+ok('scripts locaux : interface, moteur, catalogue et compatibilite',
+  (html.match(/<script/g) || []).length === 7
   && /<script type="module">/.test(html)
   && /from '\.\.\/web\/product\/local-renderer\.js'/.test(html));
 ok('le moteur local est charge en relatif, jamais depuis le reseau',
@@ -186,9 +186,7 @@ ok('aucun bouton « Appliquer »', !/>Appliquer</.test(html) && !/<button[^>]*>[
 ok('la photo est une image, les rendus des canevas',
   /<img id="photo"/.test(html) && /<canvas id="cmpB">/.test(html)
   && /<canvas id="after">/.test(html) && /<canvas id="afterPrev">/.test(html));
-ok('le moteur est charge hors ecran, sans etre affiche',
-  /<iframe id="engine"/.test(html) && /#engine \{[\s\S]*?left: -20000px/.test(html)
-  && /aria-hidden="true"/.test(html));
+ok('aucune iframe de moteur externe', !/<iframe\b/i.test(html) && /const ENGINE_URL = null/.test(html));
 ok('la version A est au-dessus de la version B',
   /#vpB \{ z-index: 1; \}/.test(html) && /#clipA \{[^}]*z-index: 2/.test(html));
 ok('le decoupage du separateur est hors de la transformation',
@@ -310,6 +308,7 @@ global.window = {
    reclamp) : il doit s'executer. Les delais plus longs sont de l'UI temporisee
    (voile d'analyse, toast) et restent ignores, sinon les sequences testees
    sauteraient des etapes. */
+global.window.__createViewTransform = require('../web/product/view-transform.js').createViewTransform;
 global.setTimeout = (fn, ms) => { if (!ms) fn(); return 1; };
 global.clearTimeout = () => {};
 /* Pas d'animation dans la batterie : les rAF sont ignores, donc `setVp` est
@@ -365,6 +364,8 @@ try {
      pas herite de `document`. Le tiroir, lui, s'attend a la regle du
      navigateur ou `window.document` existe. */
   global.window.document = global.document;
+  new Function(fs.readFileSync('tools/product-catalog.js', 'utf8'))();
+  new Function(fs.readFileSync('web/product/surface-products.js', 'utf8'))();
   new Function(script)();
   ok("le prototype s'execute sans exception", true);
 } catch (error) {
@@ -381,6 +382,22 @@ if (api) {
 }
 if (!api) { console.log('\nARRET : le script ne s est pas execute'); process.exit(1); }
 
+/* La bibliotheque de pieces arrive par `web/data/rooms.json`, lue par un
+   module (`room-library.js`) que ce DOM minimal n'execute pas. On donne a la
+   page ce que le module lui donnerait : les scenes `renderReady` dont la
+   calibration est validee, et les categories avec leur compte. Le module
+   lui-meme est verifie par `tools/room-library.check.mjs`. */
+const ROOMS = JSON.parse(require('fs').readFileSync('web/data/rooms.json', 'utf8'));
+const proposables = ROOMS.scenes.filter((s) => s.availableForGallery && s.renderReady
+  && s.calibration && s.calibration.status === 'validated' && s.sceneData);
+const dans = (s, c) => [s.category, ...(s.alsoIn || [])].includes(c);
+api.setRoomLibrary({
+  categories: ROOMS.categories.map((c) => ({ id: c.id, label: c.label,
+    count: proposables.filter((s) => dans(s, c.id)).length,
+    cover: proposables.find((s) => dans(s, c.id)) || null })).filter((c) => c.count > 0),
+  scenes: proposables,
+});
+
 const el = (id) => global.document.getElementById(id);
 const h = (id) => el(id).innerHTML || '';
 const count = (id, re) => (h(id).match(re) || []).length;
@@ -388,7 +405,7 @@ const R = 'local-demo-assets/renderings/';
 const REFS = ['POINF36005', 'BTRPF39009', 'CHENF39031', 'CHENF36014', 'CHENF36015'];
 
 /* ================= 5. Le mini-catalogue Premibel ================= */
-ok('cinq scenes', api.DEMO_ROOMS.length === 5, `${api.DEMO_ROOMS.length}`);
+ok('les scenes proposees sont celles du manifeste', api.DEMO_ROOMS.length === proposables.length && proposables.length >= 11, `${api.DEMO_ROOMS.length}/${proposables.length}`);
 const P = api.PREMIBEL_DEMO_PRODUCTS;
 ok('cinq produits Premibel', P.length === 5, `${P.length}`);
 ok('les cinq references attendues',
@@ -473,7 +490,7 @@ ok('un rendu par reference dans les scenes couvertes',
   api.RENDERED_ROOMS.every((id) => REFS.every((ref) => api.DEMO_RENDERINGS[id][ref])));
 ok('les rendus vivent hors de Git',
   Object.values(api.DEMO_RENDERINGS).every((set) =>
-    Object.values(set).every((u) => u.startsWith(R))));
+    Object.entries(set).every(([key,u]) => key === "original" || u.startsWith(R))));
 ok('seuls les trois motifs du moteur du front',
   P.every((p) => ['lames', 'point-de-hongrie', 'baton-rompu'].includes(p.pattern))
   && Object.keys(api.PATTERNS).length === 3);
@@ -696,7 +713,7 @@ ok('chaque carte porte nom, motif, largeur et reference',
   /Point de Hongrie Zeus Naturel/.test(h('prods'))
   && /Point de Hongrie · 92 mm — Réf\. POINF36005/.test(h('prods')));
 ok('aucun prix sur les cartes', !/€/.test(h('prods')));
-ok('le compte figure dans le titre', el('catCount').textContent === '(5)', el('catCount').textContent);
+ok('le compte figure dans le titre, references et inspirations distinguees', el('catCount').textContent === '(5 références)', el('catCount').textContent);
 ok('filtre motif limite aux motifs presents',
   count('fPattern', /class="chip"/g) === api.presentPatterns().length
   && api.presentPatterns().length === 3);
@@ -709,7 +726,7 @@ ok('aucune largeur absente proposee',
   api.presentWidths().every((mm) => P.some((x) => x.widthMm === mm)));
 api.toggleFilter('pattern', 'baton-rompu');
 ok('un filtre reduit la grille', api.visible().length === 1, `${api.visible().length}`);
-ok('le compte suit le filtre', el('catCount').textContent === '(1)');
+ok('le compte suit le filtre', el('catCount').textContent === '(1 référence)');
 api.toggleFilter('pattern', 'baton-rompu');
 ok('le meme filtre se retire', api.visible().length === 5);
 api.toggleFilter('widthMm', 150);
@@ -741,7 +758,8 @@ ok('il explique qu une reference est definie',
   /matières et les poses/.test(el('cusIntro').innerHTML));
 ok('les trois motifs sont proposes', count('patterns', /class="pt"/g) === 3);
 ok('chaque motif mene a une reference', count('patterns', /data-variant="[A-Z]/g) === 3);
-ok('les quatre largeurs du catalogue', count('widths', /class="chip"/g) === 4);
+ok('au plus trois choix de largeur compatibles', count('widths', /data-variant=/g) <= 3 && count('widths', /data-variant=/g) > 0);
+ok('pas de longue liste répétée dans la note', !/catalogue sont/.test(el('widthNote').textContent));
 ok('les trois teintes du catalogue', count('tones', /class="chip"/g) === 3);
 /* La finition, le veinage et les joints ne sont pas reglables par le moteur :
    il n'y a donc AUCUN controle, seulement une phrase qui le dit. */
@@ -1145,7 +1163,8 @@ ok('prefers-reduced-motion est respecte',
   const rafAvant = global.requestAnimationFrame;
   const stAvant = global.setTimeout;
   global.requestAnimationFrame = () => 0;          /* jamais appele */
-  global.setTimeout = () => 0;                      /* jamais appele non plus */
+  global.window.__createViewTransform = require('../web/product/view-transform.js').createViewTransform;
+global.setTimeout = () => 0;                      /* jamais appele non plus */
   api.fitToView();
   api.zoomAt(1.5, null, null, true);
   ok('un zoom anime commet son etat sans attendre une frame',
@@ -1156,7 +1175,8 @@ ok('prefers-reduced-motion est respecte',
   api.fitToView(true);
   ok('100 % anime commet son etat sans attendre une frame', api.state.vp.z === 1);
   global.requestAnimationFrame = rafAvant;
-  global.setTimeout = stAvant;
+  global.window.__createViewTransform = require('../web/product/view-transform.js').createViewTransform;
+global.setTimeout = stAvant;
   /* Meme classe de defaut : `.fading` restait collee au sol quand rAF ne se
      declenchait pas. */
   ok('le fondu du sol ne depend pas de rAF',
@@ -1251,7 +1271,7 @@ ok('aucune mutation de la configuration du moteur',
    dans le contrat documente. Une garde nominative (« pas de config ») ne
    protege que de ce qu'on a pense a interdire ; celle-ci protege de ce qu'on
    n'a pas pense a interdire. */
-const CONTRAT_V1 = ['visitSnapshot', 'setScale', 'setPlankLength', 'geometryDiagnostics', 'apiVersion', 'openRoom', 'selectMaterial', 'setPattern',
+const CONTRAT_V1 = ['rendre', 'visitSnapshot', 'setScale', 'setPlankLength', 'geometryDiagnostics', 'apiVersion', 'openRoom', 'selectMaterial', 'setPattern',
   'setAngle', 'setWidth', 'getCapabilities', 'onRendered', 'canvas',
   /* Deux ajouts du moteur LOCAL (LOT UX.4). Ils n'ont jamais existe sur le
      pont externe : `window.__studio` n'exposait aucun moyen de peindre en
@@ -1276,10 +1296,10 @@ const CONTRAT_V1 = ['visitSnapshot', 'setScale', 'setPlankLength', 'geometryDiag
      moteur savaient deja recevoir des traits, personne ne les branchait.
      `coverageSnapshot` montre la zone pendant la correction. Tous gardes par
      `typeof === 'function'`. */
-  'openScene', 'beginStroke', 'extendStroke', 'endStroke', 'undoStroke', 'coverageOverlay',
+  'openScene', 'beginStroke', 'extendStroke', 'endStroke', 'undoStroke', 'commitStrokeEdits', 'coverageOverlay',
   /* MISSION STABILISATION : une scène MANUELLE (plan par défaut, sol tracé au
      pinceau) quand l'analyse n'a rien d'exploitable. Gardée par typeof. */
-  'openManualScene'];
+  'openManualScene', 'prechargerPiece', 'matieresExactes', 'prechargerMatieres', 'matierePrete'];
 /* `studio` est le moteur negocie, `st` le candidat qu'examine `connect()`.
    Le nom doit etre entier, d'ou la classe ecrite en clair : les raccourcis
    comme la sequence mot-frontiere ne survivent pas aux couches
@@ -1346,7 +1366,7 @@ for (const [quoi, re] of [
    trois clics rapides sur le sens de pose laissaient la capture de repli a
    l'ecran, definitivement. */
 ok('une demande concurrente est retenue, pas jetee',
-  /state\.pendingApply = true; return;/.test(code)
+  /state\.pendingApply = true; paintChrome\(\); return;/.test(code)
   && /if \(state\.pendingApply\) \{ state\.pendingApply = false; applyFloor\(\); \}/.test(code));
 ok('le rejeu ne peut pas s emballer',
   code.indexOf('state.pendingApply = false;') < code.indexOf('if (state.pendingApply) {'));
@@ -1372,7 +1392,7 @@ ok('le corps de l application existe hors file', corpsApply.length > 200);
 ok('le refus est verifie avant tout abonnement',
   corpsApply.indexOf('studio.setWidth(voulue) !== true') > 0
   && corpsApply.indexOf('studio.setWidth(voulue) !== true')
-     < corpsApply.indexOf('const attente = nextRender(20000);'));
+     < corpsApply.indexOf('const attente = localExplicit ? null : nextRender(20000);'));
 ok('le refus est dit en dev', /adapter\.refus/.test(code));
 
 /* Un moteur recharge est un moteur neuf : rien d'ouvert, rien de valable. */
@@ -1470,9 +1490,16 @@ ok('aucun pinceau de retouche de masque', !/id="brush"/.test(html) && !/brAdd|br
 
 /* ================= 18. Selecteur de piece ================= */
 api.openRooms();
-ok('les categories sont listees', count('roomCats', /data-cat=/g) === 4,
+ok('les categories sont listees, une par categorie non vide du manifeste',
+  count('roomCats', /data-cat=/g) === api.ROOM_CATEGORIES.length && api.ROOM_CATEGORIES.length >= 6,
   `${count('roomCats', /data-cat=/g)}`);
-ok('le compte des pieces est affiche', /5 pièces/.test(el('roomCount').textContent),
+ok('chaque categorie porte son compte reel',
+  api.ROOM_CATEGORIES.every((c) => c.count === proposables.filter((s) => dans(s, c.id)).length
+    && h('roomCats').includes(`(${c.count})`)));
+ok('sans categorie ouverte, la grille montre les categories', count('roomGrid', /data-cat="/g) === api.ROOM_CATEGORIES.length);
+api.openRoomCategory(api.room().categoryId);
+ok('une categorie ouverte montre ses scenes', count('roomGrid', /data-room=/g) === api.scenesCategorie(api.room().categoryId).length);
+ok('le compte des pieces est affiche', el('roomCount').textContent === `(${api.DEMO_ROOMS.length} pièces)`,
   el('roomCount').textContent);
 ok('la grille montre les scenes', count('roomGrid', /<img/g) >= 1);
 ok('la piece courante est cochee', /class="tick"/.test(h('roomGrid')));

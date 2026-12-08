@@ -14,6 +14,14 @@ Quand — et seulement quand — le service tourne avec `PPAI_EXPERIMENTAL_FLOOR
 la réponse gagne un mot : `loading`, `ready` ou `error`. Pas le nom du
 modèle, pas ses durées : seulement de quoi savoir si la première photo
 attendra. Sans le drapeau, la réponse est exactement celle d'avant.
+
+## V4 (A10, RT-F2) : `placementEngine`
+
+Quand — et seulement quand — `PPAI_PLACEMENT_ENGINE_V1` est allumé, la
+réponse gagne `placementEngine: "v1"`. Le front en a besoin pour une seule
+décision : après un échec d'analyse, ouvrir un tracé VIERGE (moteur V1, la
+photo peut être non prise en charge) ou le plan par défaut (comportement de
+base). Drapeau éteint : réponse inchangée, octet pour octet.
 """
 
 from typing import Literal
@@ -37,6 +45,7 @@ class Health(BaseModel):
     experimental_floor: Literal["loading", "ready", "error", "idle"] | None = Field(
         default=None, alias="experimentalFloor"
     )
+    placement_engine: Literal["v1"] | None = Field(default=None, alias="placementEngine")
 
 
 @router.get(
@@ -47,9 +56,14 @@ class Health(BaseModel):
     summary="État du service",
 )
 def health() -> Health:
-    if not get_settings().experimental_floor:
-        return Health()
+    settings = get_settings()
+    corps: dict[str, str] = {}
+    if bool(getattr(settings, "placement_engine_v1", False)):
+        corps["placementEngine"] = "v1"
+    if not settings.experimental_floor:
+        return Health.model_validate(corps)
     etat = model_warmup.status()
     # `disabled` côté préchauffage avec le drapeau allumé : préchauffage
     # désactivé, le modèle se chargera à la première photo.
-    return Health.model_validate({"experimentalFloor": "idle" if etat == "disabled" else etat})
+    corps["experimentalFloor"] = "idle" if etat == "disabled" else etat
+    return Health.model_validate(corps)

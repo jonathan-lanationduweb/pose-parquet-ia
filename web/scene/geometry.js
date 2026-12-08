@@ -1,3 +1,4 @@
+import { projectionRuntime } from './metric-runtime.js';
 /**
  * Géométrie d'une zone de sol, partagée par les deux moteurs de rendu.
  *
@@ -17,9 +18,24 @@ import { squareToQuad, invert } from './perspective.js';
  *
  * @returns {{H:number[], M:number[], jac:number[], center:{x,y}}|null}
  */
+/** Canonical H (floor metres -> source px) as a unit-square H at the requested raster size. */
+function canonicalUnitH(zone, width, height) {
+  const H = zone.plane.canonicalH, [W, Hh] = zone.plane.canonicalSize || [width, height], sx = width / W, sy = height / Hh;
+  const mw = zone.plane.meters.width, md = zone.plane.meters.depth;
+  return [H[0]*sx*mw, H[1]*sx*md, H[2]*sx, H[3]*sy*mw, H[4]*sy*md, H[5]*sy, H[6]*mw, H[7]*md, H[8]];
+}
+
 export function zoneTransform(zone, width, height) {
   const quad = zone.plane.quad.map((p) => ({ x: p.x * width, y: p.y * height }));
-  const H = squareToQuad(quad);
+  const projection = zone.plane.projection;
+  // Placement Engine V1: a reliable PROJECTIVE placement renders from the quad even when the
+  // physical camera decomposition failed (zone.projectiveOnly is set only in that case).
+  if (projection?.status === 'NEEDS_MANUAL_GEOMETRY' && !zone.projectiveOnly) return null;
+  // Placement E2E V1: the canonical FloorPlacement H is consumed as is (no new H is reconstructed).
+  const canonical = zone.plane.canonicalH && canonicalUnitH(zone, width, height);
+  const runtime = canonical ? null : projectionRuntime(zone.plane, width, height);
+  const metric = runtime?.camera.floorHomography(runtime.floor);
+  const H = canonical || (metric ? metric.map((v,i) => i%3===0 ? v*zone.plane.meters.width : i%3===1 ? v*zone.plane.meters.depth : v) : squareToQuad(quad));
   if (!H) return null;
   const M = invert(H);
   if (!M) return null;

@@ -1,3 +1,4 @@
+import { installMetricProjection } from './floor-projection.js';
 /**
  * Schéma d'une scène.
  *
@@ -99,7 +100,11 @@ function normalizeOccluder(raw, index) {
     id: raw.id || `occ-${index + 1}`,
     label: raw.label || 'Objet',
     kind: raw.kind || 'furniture',
+    // Explicit editorial/source trace, never inferred from a model confidence.
+    contourPolicy: raw.contourPolicy === 'source-traced' ? 'source-traced' : 'automatic',
+    confidence: Number.isFinite(raw.confidence)?Math.max(0,Math.min(1,raw.confidence)):null,
     polygon: clone(raw.polygon),
+    holes: (Array.isArray(raw.holes) ? raw.holes : []).filter(h => Array.isArray(h) && h.length >= 3).map(clone),
     contact: Array.isArray(raw.contact) ? clone(raw.contact) : null,
     depth: num(raw.depth, 0.5),
     castsShadow: raw.castsShadow !== false,
@@ -136,7 +141,7 @@ export function normalizeScene(raw) {
 
   const light = raw.light || {};
 
-  return {
+  return installMetricProjection({
     schema: SCHEMA,
     id: raw.id || raw.sceneId || 'scene',
     label: raw.label || 'Ma pièce',
@@ -152,9 +157,13 @@ export function normalizeScene(raw) {
     },
 
     camera: {
+      principalPointSource: raw.camera?.principalPointSource || null,
+      scaleReference: raw.camera?.scaleReference ? {...raw.camera.scaleReference} : null,
+      focalPx: num(raw.camera && raw.camera.focalPx, null),
+      principalPoint: raw.camera?.principalPoint ? {...raw.camera.principalPoint} : null,
       horizon: num(raw.camera && raw.camera.horizon, null),
       vanishingPoints: Array.isArray(raw.camera && raw.camera.vanishingPoints)
-        ? clone(raw.camera.vanishingPoints)
+        ? raw.camera.vanishingPoints.map(p=>({...p}))
         : [],
       fovDeg: num(raw.camera && raw.camera.fovDeg, null),
       tiltDeg: num(raw.camera && raw.camera.tiltDeg, null),
@@ -333,10 +342,22 @@ export function normalizeScene(raw) {
        */
       midLight: num(light.midLight, 1.2),
       lightMax: num(light.lightMax, 1.4),
+      lightLayer: light.lightLayer || null,
+      // Renderer realism V1 maps (analysis flag PPAI_RENDERER_REALISM_V1). Absent = historical path.
+      realismV1: light.realismV1 || null,
+      // Material Response V1 marker (analysis flag PPAI_MATERIAL_RESPONSE_V1). Absent = Realism V1 only.
+      materialResponseV1: light.materialResponseV1 || null,
     },
 
     warnings: Array.isArray(raw.warnings) ? raw.warnings.slice() : [],
-  };
+    // Placement Engine V1 (analysis flag PPAI_PLACEMENT_ENGINE_V1): normalised FloorPlacement.
+    // Absent = current behaviour. The renderer never knows which model produced it.
+    floorPlacement: raw.floorPlacement || null,
+    occlusionPolicy: raw.occlusionPolicy || null,
+    seedRecoveryPolicy: raw.seedRecoveryPolicy || null,
+    occlusionHaloPolicy: raw.occlusionHaloPolicy || null,
+    seedDecontaminationPolicy: raw.seedDecontaminationPolicy || null,
+  });
 }
 
 /**

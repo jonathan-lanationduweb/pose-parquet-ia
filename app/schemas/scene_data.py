@@ -21,7 +21,7 @@ inconnue plutôt que de peindre n'importe quoi ; `major_of()` sert à faire le
 même contrôle côté Python avant d'émettre.
 """
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
@@ -151,7 +151,11 @@ class Occluder(_Model):
     id: str
     label: str = "Objet"
     kind: str = "furniture"
+    #: Explicit source-traced outline; not a calibrated segmentation confidence.
+    contour_policy: Literal["automatic", "source-traced"] = "automatic"
     polygon: list[Point] = Field(min_length=3)
+    #: Extension additive : ouvertures dans un meuble, jamais remplies.
+    holes: list[list[Point]] = Field(default_factory=list)
     #: Ligne de contact avec le sol, utile pour poser une ombre de contact.
     contact: list[Point] | None = None
     #: 0 = collé à la caméra, 1 = au fond. Sert au tri quand les objets se
@@ -168,6 +172,8 @@ class Camera(_Model):
     #: le plan du sol et interdit toute texture au-dessus.
     horizon: float | None = None
     vanishing_points: list[VanishingPoint] = Field(default_factory=list)
+    focal_px: float | None = None
+    principal_point: Point | None = None
     fov_deg: float | None = None
     tilt_deg: float | None = None
     height_m: float | None = None
@@ -192,10 +198,23 @@ class DepthInfo(_Model):
     far: float | None = None
 
 
+class LightLayer(_Model):
+    """V4 achromatic multiplicative texture in original image coordinates."""
+
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    encoding: Literal["png-rg-u16"] = "png-rg-u16"
+    scale: float = 10000.0
+    data: str
+    gain: float
+    color_stats: dict[str, list[float]] = Field(default_factory=dict)
+
+
 class Light(_Model):
     """Éclairement relu dans la photo. Les défauts sont ceux du front."""
 
     kind: Literal["photo-luma", "estimated"] = "photo-luma"
+    light_layer: LightLayer | None = None
     strength: float = 1.0
     #: En fraction de la largeur d'image. Sépare l'éclairement du détail :
     #: c'est ce qui empêche les lames de l'ancien sol de réapparaître en
@@ -216,6 +235,16 @@ class Light(_Model):
     #: Ancrage de l'exposition sur la clarté de l'ancien sol. `None` : le
     #: défaut du front (0,55), réglé sur les pièces calibrées.
     exposure: float | None = None
+    #: Renderer realism V1 (flag PPAI_RENDERER_REALISM_V1, OFF par défaut) :
+    #: cartes photométriques calculées UNE fois par photo — illumination,
+    #: teinte locale bornée, ombres de contact — plus leurs statistiques.
+    #: Format compact (PNG en data URL), voir app/services/realism_maps.py.
+    #: Absent : le front garde le rendu actuel, inchangé.
+    realism_v1: dict[str, Any] | None = None
+    #: Material Response V1 (flag PPAI_MATERIAL_RESPONSE_V1) : marqueur de finition
+    #: (`finish`, `bricks`). Aucune donnée photo de plus : le front dérive tout du
+    #: plan calibré et des cartes Realism. Absent : Realism V1 seul.
+    material_response_v1: dict[str, Any] | None = None
 
 
 class SceneData(_Model):
@@ -241,6 +270,23 @@ class SceneData(_Model):
     light: Light = Field(default_factory=Light)
     #: Codes machine. Le front décide de la formulation affichée.
     warnings: list[str] = Field(default_factory=list)
+    #: Placement Engine V1 (flag PPAI_PLACEMENT_ENGINE_V1) : FloorPlacement normalisé,
+    #: H sol->image,
+    #: ligne d'horizon, directions, confiances séparées (perspective / échelle / bord / caméra
+    #: physique). Absent : comportement actuel. Le renderer ne connaît aucun modèle.
+    floor_placement: dict[str, Any] | None = None
+    #: Fine Occlusion V1 (flag PPAI_FINE_OCCLUSION_V1) : "fine-v1" active le trimap
+    #: CORE / UNKNOWN_EDGE / FLOOR du renderer. Absent : politique Conservative actuelle.
+    occlusion_policy: str | None = None
+    #: Foreground Seed Recovery V1 (flag PPAI_FOREGROUND_SEED_RECOVERY_V1) : "v1" active le
+    #: prolongement des structures fines du seed côté renderer. Absent : seed actuel.
+    seed_recovery_policy: str | None = None
+    #: Occlusion Halo V1 (flag PPAI_OCCLUSION_HALO_V1) : "v1" réduit la bande source autour
+    #: des structures fines (renderer). Absent : bandes actuelles.
+    occlusion_halo_policy: str | None = None
+    #: Foreground Seed Decontamination V1 (flag PPAI_SEED_DECONTAMINATION_V1) : "v1" classe la
+    #: bande intérieure du seed avant Fine (renderer). Absent : seed inchangé.
+    seed_decontamination_policy: str | None = None
 
     @model_validator(mode="after")
     def _resolve_plane_refs(self) -> "SceneData":

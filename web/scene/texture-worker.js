@@ -26,13 +26,37 @@
 import { buildTexture, buildMips } from './texture.js';
 import { reliefFromAlbedo } from './relief.js';
 
-self.onmessage = (event) => {
+/* Atlas des matières exactes, décodés une fois : un `ImageBitmap` se dessine
+   sans redécodage. Clé : l'URL absolue de l'atlas. */
+const atlas = new Map();
+function chargerAtlas(url) {
+  if (!atlas.has(url)) {
+    atlas.set(url, (async () => {
+      const begin=performance.now(), response=await fetch(url);
+      if (!response.ok) throw new Error(`atlas ${response.status}`);
+      const blob=await response.blob(), fetched=performance.now();
+      const bitmap=await createImageBitmap(blob);
+      return {bitmap, fetchMs:fetched-begin, decodeMs:performance.now()-fetched};
+    })().catch(e=>{atlas.delete(url);throw e;}));
+  }
+  return atlas.get(url);
+}
+
+self.onmessage = async (event) => {
   const { id, material, config, kind } = event.data || {};
   try {
+    /* Matière exacte : sans son atlas, on ne dessine PAS une matière
+       procédurale à sa place — ce serait mentir sur la fidélité. L'erreur
+       remonte, et la page garde le produit en matière représentative. */
+    const tA0 = performance.now();
+    const atlasWasCached = Boolean(material?.atlas?.url && atlas.has(material.atlas.url));
+    const loaded = material && material.atlas && material.atlas.url ? await chargerAtlas(material.atlas.url) : null;
+    const bitmap=loaded?.bitmap || null;
+    const tAtlas = performance.now();
     if (kind === 'apercu') {
       // Aperçu d'un motif pour le panneau : même dessin, tuile réduite, et un
       // ImageBitmap transféré — pas de lecture de pixels, pas de copie.
-      const petite = buildTexture(material, { pattern: config.pattern, width: config.width, plankLength: config.plankLength, size: config.size || 320 });
+      const petite = buildTexture(material, { pattern: config.pattern, width: config.width, plankLength: config.plankLength, size: config.size || 320, atlas: bitmap });
       const bitmap = petite.transferToImageBitmap();
       self.postMessage({ id, bitmap }, [bitmap]);
       return;
@@ -42,6 +66,8 @@ self.onmessage = (event) => {
       pattern: config.pattern || material.defaultPattern,
       width: config.width || null,
       plankLength: config.plankLength || null,
+      atlas: bitmap,
+      size: config.size || 1280,
     });
     const t1 = performance.now();
     const [albedo] = buildMips(tile, 1);
@@ -54,10 +80,14 @@ self.onmessage = (event) => {
         albedo,
         relief,
         etapes: {
+          fetch: atlasWasCached ? 0 : loaded?.fetchMs || 0,
+          decode: atlasWasCached ? 0 : loaded?.decodeMs || 0,
+          total: t3 - tA0,
           dessin: t1 - t0,
           lecturePixels: t2 - t1,
           relief: t3 - t2,
           taille: albedo.size,
+          atlas: bitmap ? tAtlas - tA0 : 0,
         },
       },
       [albedo.data.buffer, relief.data.buffer],

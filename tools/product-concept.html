@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="fr">
 <head>
-  <!-- Pas de fichier d'icone : sans cette ligne, le navigateur demande
-       /favicon.ico, le service repond 404, et la console porte une erreur
-       qui n'en est pas une. -->
-  <link rel="icon" href="data:," />
+<script>try{const saved=localStorage.getItem('pp-interface-theme');document.documentElement.dataset.theme=saved==='dark'||saved==='light'?saved:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch{document.documentElement.dataset.theme='light';}</script>
+<link rel="stylesheet" href="../web/product/theme.css">
+<script type="module" src="../web/product/theme.js"></script>
+  <link rel="icon" type="image/svg+xml" href="../web/assets/favicon.svg" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Visualiseur de parquet · Pose Parquet</title>
@@ -16,9 +16,8 @@
   `docs/benchmark-quickstep-karndean.md`.
 
   Point d'entree unique : toute evolution du visualiseur se fait ICI et dans
-  ses fichiers associes. Aucun second HTML de visualiseur ne doit exister —
-  `tools/annotate.html` est un autre outil, pour la verite terrain, et c'est
-  la seule autre page du depot.
+  ses fichiers associes. La page phone-upload.html sert uniquement à envoyer
+  une photo depuis le téléphone ; elle ne contient aucun second visualiseur.
 
   ## Ce fichier ne dessine pas le parquet lui-même — il commande le moteur
 
@@ -144,10 +143,9 @@
   .brand { display: flex; align-items: center; gap: 9px; margin-right: auto; }
   .mark {
     width: 25px; height: 25px; display: grid; place-items: center;
-    background: linear-gradient(145deg, #e9e5dd, #d3ccbf);
-    border-radius: 7px; transform: rotate(45deg);
+    flex: none;
   }
-  .mark svg { transform: rotate(-45deg); }
+  .mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .brand h1 { margin: 0; font: 400 17px/1 Georgia, "Times New Roman", serif; }
   .brand p { margin: 2px 0 0; font-size: 9.5px; color: var(--ink-4); }
 
@@ -616,7 +614,7 @@
      c'est l'ordre qui tranche. Ce fichier redefinit volontairement des regles
      de la feuille ci-dessus. -->
 <link rel="stylesheet" href="visualizer.css" />
-</head>
+<link rel="stylesheet" href="../web/integration/retailer-ux.css"></head>
 <body>
 
 <!--
@@ -634,9 +632,7 @@
   <header>
     <div class="brand">
       <span class="mark" aria-hidden="true">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="#453f36">
-          <path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z" />
-        </svg>
+        <img src="../web/assets/favicon.svg" width="25" height="25" alt="" />
       </span>
       <div>
         <!-- La marque n'est pas le titre de la page : le titre est ce que la
@@ -660,6 +656,11 @@
         <path d="M12 20.5s-7.5-4.7-7.5-10.2A4.3 4.3 0 0112 7a4.3 4.3 0 017.5 3.3c0 5.5-7.5 10.2-7.5 10.2z" />
       </svg>
       <span class="lbl">Favoris</span> <span class="cnt hidden" id="favCount">0</span>
+    </button>
+    <button class="hbtn" id="hTheme" type="button" aria-pressed="false" aria-label="Passer au mode sombre" title="Passer au mode sombre">
+      <svg class="moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.8 13.2A9 9 0 0110.8 3.1a9 9 0 1010 10.1z"/></svg>
+      <svg class="sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <span class="lbl">Sombre</span>
     </button>
     <button class="hbtn" id="hMenu" type="button" aria-expanded="false" aria-label="Menu">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -688,7 +689,7 @@
             </svg>
           </span>
           <b>Importer ma photo</b>
-          <span>Votre photo est analysée par le service, puis le parquet se calcule dans votre navigateur.</span>
+          <span>Glissez votre photo ici ou choisissez une image. JPEG, PNG ou WebP.</span>
         </button>
 
         <button class="door" id="doorRooms" type="button">
@@ -700,12 +701,14 @@
             </svg>
           </span>
           <b>Choisir une pièce</b>
-          <span>Cinq intérieurs prêts à essayer.</span>
+          <span>Des pièces prêtes à essayer, sans photo à importer.</span>
         </button>
       </div>
 
+      <div class="session-rooms"><h3>Mes pièces <span>Cette session uniquement</span></h3><div id="sessionRooms"></div></div>
       <div class="quick">
-        <h3>Ou essayez directement</h3>
+        <h3>Pièces de démonstration</h3>
+        <div id="homeCategories" class="home-categories" aria-label="Catégories de pièces"></div>
         <div class="quick-row" id="quickRooms"></div>
       </div>
     </div>
@@ -767,11 +770,11 @@
          barre de quatre commandes. Pas de polygone, pas d'outil de dataset :
          ajouter au sol, retirer du sol, annuler, terminer. -->
     <div class="vp hidden" data-vp id="vpEdit"><canvas id="floorEdit" aria-label="Zone du sol : ajoutez ou retirez au pinceau"></canvas></div>
-    <div id="floorTools" class="hidden" role="toolbar" aria-label="Ajuster le sol">
-      <button type="button" data-brush="add" aria-pressed="true">Ajouter au sol</button>
-      <button type="button" data-brush="remove" aria-pressed="false">Retirer du sol</button>
+    <div id="floorTools" class="hidden" role="toolbar" aria-label="Corriger le sol">
+      <button type="button" data-brush="add" aria-pressed="true">Ajouter</button>
+      <button type="button" data-brush="remove" aria-pressed="false">Retirer</button>
       <span class="size" role="group" aria-label="Taille de la brosse">
-        <button type="button" data-size="16" aria-pressed="false" aria-label="Brosse fine">S</button>
+        <button type="button" data-size="6" aria-pressed="false" aria-label="Brosse fine">S</button>
         <button type="button" data-size="30" aria-pressed="true" aria-label="Brosse moyenne">M</button>
         <button type="button" data-size="60" aria-pressed="false" aria-label="Brosse large">L</button>
       </span>
@@ -904,7 +907,8 @@
         <input id="catSearch" type="search" placeholder="Chêne fumé, naturel, bâton rompu…" />
         <label for="catCollection">Collection</label>
         <select id="catCollection"><option value="all">Tous les parquets</option><option value="inspiration">Inspirations</option><option value="premibel">Références Premibel</option></select>
-        <p>12 matières · 34 inspirations · 5 références produit. Les inspirations permettent d’explorer un style.</p>
+        <label class="apercu-filtre"><input type="checkbox" id="fApercu" checked /> Aperçu disponible</label>
+        <details class="catalog-about"><summary>À propos des aperçus</summary><p id="catalogSummary">Références Premibel et inspirations. Matières indicatives.</p></details>
       </div>
       <details class="catalog-filters"><summary>Filtres et inspirations</summary>
     <div class="side">
@@ -980,11 +984,13 @@
 <div id="menu" class="hidden">
   <button class="mi" id="menuImport" type="button">Importer une photo</button>
   <button class="mi" id="menuRooms" type="button">Choisir une pièce</button>
+  <div id="developerMenu" hidden>
   <div class="sep"></div>
   <p class="cat">Scénarios de démonstration</p>
   <button class="mi" type="button" data-demo="success" aria-pressed="true">Analyse réussie</button>
   <button class="mi" type="button" data-demo="partial" aria-pressed="false">Analyse partielle</button>
   <button class="mi" type="button" data-demo="rejected" aria-pressed="false">Photo refusée</button>
+  </div>
 </div>
 
 <!-- Le moteur LOCAL. Charge en module, il pose son usine sur
@@ -994,14 +1000,50 @@
      batterie de controle de juger l'interface sans WebGL. -->
 <script type="module">
   import { createLocalRenderer } from '../web/product/local-renderer.js';
+  import { loadMaterialAssetsIndex, resolveMaterialAsset } from '../web/scene/material-assets.js';
+  /* Material Assets V1 : index des assets matière réels, chargé une fois (pont vers le script classique). */
+  window.__materialAssets = { index: null, resolve: resolveMaterialAsset,
+    ready: loadMaterialAssetsIndex(new URL('../web/data/material-assets-v1/runtime.json', import.meta.url).href)
+      .then((index) => { window.__materialAssets.index = index; return index; }) };
   import { createRoomAnalysisClient, apiBase, resumerAnalyse, sceneExperimentale, RAISONS }
     from '../web/product/room-analysis-client.js';
   import { installMaterialPreviews } from '../web/product/material-previews.js';
   window.addEventListener('load', () => installMaterialPreviews(() => window.__concept));
+  import { chargerBibliotheque, categoriesGalerie, scenesProposees } from '../web/product/room-library.js';
+  /* La bibliotheque de pieces : `web/data/rooms.json`, lue une fois. En
+     echec, la galerie le dit au lieu de rester vide en silence. */
+  window.addEventListener('load', () => {
+    chargerBibliotheque('../web/')
+      .then((m) => {
+        /* `?dev=1&revue=1` : la revue géométrique ouvre AUSSI les scènes non
+           validées, pour pouvoir les juger. Jamais hors DEV. */
+        const c = window.__concept;
+        const revue = c.DEV && new URLSearchParams(location.search).get('revue') === '1';
+        const scenes = revue ? m.scenes.filter((x) => x.sceneData) : scenesProposees(m);
+        c.setRoomLibrary({ categories: categoriesGalerie(m), scenes });
+        window.dispatchEvent(new Event('pp:library-ready'));
+      })
+      .catch(() => { const q = document.getElementById('quickRooms'); if (q) q.textContent = 'Les pièces de démonstration sont indisponibles.'; });
+  });
+  import { createViewTransform } from '../web/product/view-transform.js';
+  window.__createViewTransform = createViewTransform;
+  import { installProductHome } from '../web/product/product-home.js';
+  window.addEventListener('load', () => installProductHome(() => window.__concept));
+  import { installRetailerUX } from '../web/integration/embed.js';
+  window.addEventListener('load', () => installRetailerUX(window.__concept));
+  import { installKeepPhoto } from '../web/product/keep-photo.js';
+  window.addEventListener('load', () => installKeepPhoto(window.__concept));
+  // Wall UI and module are deliberately absent from the floor-only build.
   import { installVisit } from '../web/product/visit-mode.js';
   window.addEventListener('load', () => installVisit(() => window.__concept));
-  import { installGeometryReview } from '../web/product/geometry-review.js';
-  window.addEventListener('load', () => installGeometryReview(() => window.__concept));
+
+  window.addEventListener('load', () => import('../web/product/render-quality.js').then(m=>m.installRenderQuality(()=>window.__concept)));
+  window.addEventListener('load', () => import('../web/product/placement-controls.js').then(m=>m.installPlacementControls(()=>window.__concept)));
+  /* A10 : mesure LOCALE du mode assisté (aucun envoi réseau). C5 (UI 04) :
+     seulement en DEV (`?dev=1` sur un hôte loopback) — jamais de
+     `window.__ppAssisted` en production. */
+  if (window.__concept?.DEV) import('../web/product/assisted-metric.js').then(m=>m.installAssistedMetric(()=>window.__concept)).catch(()=>{});
+  window.addEventListener('load', () => { if(window.__concept?.DEV) import('../web/product/geometry-review.js').then(m=>m.installGeometryReview(()=>window.__concept)); });
   window.__localEngineFactory = createLocalRenderer;
   window.__roomAnalysis = { createRoomAnalysisClient, apiBase, resumerAnalyse, sceneExperimentale, RAISONS };
   window.dispatchEvent(new Event('local-engine-ready'));
@@ -1014,40 +1056,46 @@
      Le vrai Visualiseur, hors ecran. On ne l'affiche pas : on lui parle par
      son propre point d'accroche `window.__studio`, et on recopie son canevas
      dans nos couches. Aucune ligne du front n'est modifiee. -->
-<iframe id="engine" title="moteur de rendu (hors interface)" aria-hidden="true"
-        tabindex="-1"></iframe>
-
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="visualizer-drawer.js"></script>
 <script src="parquet-inspirations.js"></script>
+<script src="product-catalog.js"></script>
+<script src="premibel-catalog-data.js"></script>
+<script src="../web/product/surface-products.js"></script>
 <script>
 (() => {
   'use strict';
 
   const PHOTOS = '../datasets/private-real/';
 
-  /* `?dev=1` affiche les mentions de développement — jamais dans l'UX. */
+  /* `?dev=1` affiche les mentions de développement — jamais dans l'UX.
+     Sécurité : seulement sur un hôte loopback, comparé exactement. Même règle que
+     web/scene/dev-flags.js (script classique : il s'exécute avant les modules). */
   const DEV = (() => {
-    try { return new URLSearchParams(window.location.search).get('dev') === '1'; }
+    try {
+      return ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname.toLowerCase())
+        && new URLSearchParams(window.location.search).get('dev') === '1';
+    }
     catch { return false; }
   })();
 
   /* =====================================================================
-     DEMO_ROOMS — les scènes, sans aucune géométrie
+     DEMO_ROOMS — les scènes proposées, lues dans `web/data/rooms.json`
 
-     Plus de `floorZones`, plus d'occulteurs, plus de masque : la maquette
-     n'a pas à savoir où est le sol. Elle affiche une image déjà rendue.
+     Aucune pièce n'est écrite ici. Le module `room-library.js` lit le
+     manifeste, ne garde que les scènes dont la calibration est validée
+     (`renderReady`), et appelle `setRoomLibrary`. Une catégorie est une
+     collection : « Chambre (3) » se calcule, il ne s'écrit pas.
+
+     Plus de `floorZones`, plus d'occulteurs, plus de masque : la page n'a
+     pas à savoir où est le sol. Le moteur le sait.
      ===================================================================== */
-  const DEMO_ROOMS = [
-    { id: 'sejour', label: 'Séjour et salle à manger', category: 'Séjour' },
-    { id: 'chambre', label: 'Chambre ouverte au jardin', category: 'Chambre' },
-    { id: 'piece-claire', label: 'Grande pièce claire', category: 'Grande pièce' },
-    { id: 'piece-arcades', label: 'Pièce aux arcades', category: 'Grande pièce' },
-    { id: 'bureau-vide', label: 'Bureau, vue d’angle', category: 'Bureau' },
-  ];
-
-  const CATEGORIES = ['Séjour', 'Chambre', 'Grande pièce', 'Bureau'];
+  const DEMO_ROOMS = [];
+  /* Libellés des catégories qui ont au moins une scène, dans l'ordre du
+     manifeste ; et leur détail (id, compte, couverture). */
+  const CATEGORIES = [];
+  const ROOM_CATEGORIES = [];
 
   /* Les trois motifs que le moteur du front connaît (`KNOWN_PATTERNS`) — et
      ce sont exactement les trois motifs de nos cinq produits Premibel. */
@@ -1056,6 +1104,8 @@
     'point-de-hongrie': 'Point de Hongrie',
     'baton-rompu': 'Bâton rompu',
   };
+  const patternLabel = p => PATTERNS[p?.pattern] || PATTERNS[p?.renderProfile?.pattern]
+    || (window.PPSurfaceProducts?.compatibility(p) === 'exterior' ? 'Lames de terrasse' : 'Motif non renseigné');
   const TONES = { clair: 'Clair', naturel: 'Naturel', chaud: 'Chaud', fonce: 'Foncé' };
   /* Le moteur tourne le motif dans le plan du sol (`config.angle`) : ces
      quatre valeurs ont donc un effet reel, verifie a l'ecran. */
@@ -1116,217 +1166,91 @@
   const PREMIBEL = 'local-demo-assets/premibel/';
   const RENDERS = 'local-demo-assets/renderings/';
 
-  const PREMIBEL_DEMO_PRODUCTS = [
-    {
-      id: 'POINF36005', ref: 'POINF36005', source: 'premibel',
-      name: 'Point de Hongrie Zeus Naturel',
-      fullTitle: 'POINT DE HONGRIE ZEUS NATUREL 92X12X520',
-      productUrl: 'https://www.premibel.fr/parquet-flottant-chene-verni/POINF36005/',
-      imageSourceUrl: 'https://www.premibel.fr/wp-content/uploads/2026/07/POINF36005.jpg',
-      heroImage: PREMIBEL + 'POINF36005.jpg',
-      catalogThumbnail: PREMIBEL + 'thumb.POINF36005.jpg',
-      catalogThumbnailSource: 'premibel_photo_crop',
-      checkedAt: '2026-09-08',
-      species: 'Chêne', pattern: 'point-de-hongrie', widthMm: 92, lengthMm: 520,
-      thicknessMm: 12, finish: 'verni', aspect: 'Brossé', premibelFamily: 'FLCHEN08',
-      tone: 'clair',
-      /* Ce que l'adaptateur envoie au renderer. Uniquement des proprietes
-         que le moteur honore vraiment : materiau, motif, largeur, angle. */
-      renderProfile: {
-        materialFamily: 'chene-miel',  // LOT PHOTO.2 : couleur de la vignette, mesuree
-        pattern: 'point-de-hongrie',
-        widthM: 0.092,
-        lengthM: 0.52,
-        orientationDeg: 0,
-      },
-      /* L'exactitude, attribut par attribut — un seul mot pour tout le
-         produit cachait que la geometrie est juste et la matiere non. */
-      renderAccuracy: {
-        pattern: 'exact',
-        width: 'exact',
-        orientation: 'exact',
-        tone: 'approximate',
-        grain: 'approximate',
-        finish: 'approximate',
-      },
-      rendererMapping: {
-        status: 'approximate', familyId: 'chene-sable', pattern: 'point-de-hongrie',
-        widthM: 0.092, familySource: 'pilote du front (products.premibel-pilot.json)',
-        exact: ['pattern', 'widthMm', 'angle'],
-        approximate: ['tone', 'grain', 'finish'],
-        unavailable: ['albedo', 'normal', 'roughness'],
-      },
-      visualAccuracy: 'approximate',
-    },
-    {
-      id: 'BTRPF39009', ref: 'BTRPF39009', source: 'premibel',
-      name: 'Bâton rompu Notting Hill Invisible',
-      fullTitle: 'Baton rompu notting hill invisible 90X15X600mm',
-      productUrl: 'https://www.premibel.fr/parquet-flottant-chene-verni/BTRPF39009/',
-      imageSourceUrl: 'https://www.premibel.fr/wp-content/uploads/2026/04/BTRPF39009.png',
-      heroImage: PREMIBEL + 'BTRPF39009.png',
-      catalogThumbnail: PREMIBEL + 'thumb.BTRPF39009.jpg',
-      catalogThumbnailSource: 'premibel_photo_crop',
-      checkedAt: '2026-09-08',
-      species: 'Chêne', pattern: 'baton-rompu', widthMm: 90, lengthMm: 600,
-      thicknessMm: 15, finish: 'verni', aspect: 'Brossé', premibelFamily: 'FLCHEN08',
-      tone: 'clair',
-      substituteFor: 'BTRPF39008 « Piccadilly », introuvable au 8 septembre 2026',
-      /* Ce que l'adaptateur envoie au renderer. Uniquement des proprietes
-         que le moteur honore vraiment : materiau, motif, largeur, angle. */
-      renderProfile: {
-        materialFamily: 'chene-naturel',  // LOT PHOTO.2 : couleur de la vignette, mesuree
-        pattern: 'baton-rompu',
-        widthM: 0.09,
-        lengthM: 0.6,
-        orientationDeg: 0,
-      },
-      /* L'exactitude, attribut par attribut — un seul mot pour tout le
-         produit cachait que la geometrie est juste et la matiere non. */
-      renderAccuracy: {
-        pattern: 'exact',
-        width: 'exact',
-        orientation: 'exact',
-        tone: 'approximate',
-        grain: 'approximate',
-        finish: 'approximate',
-      },
-      rendererMapping: {
-        status: 'approximate', familyId: 'chene-craie', pattern: 'baton-rompu',
-        widthM: 0.09, familySource: 'pilote du front (products.premibel-pilot.json)',
-        exact: ['pattern', 'widthMm', 'angle'],
-        approximate: ['tone', 'grain', 'finish'],
-        unavailable: ['albedo', 'normal', 'roughness'],
-      },
-      visualAccuracy: 'approximate',
-    },
-    {
-      id: 'CHENF39031', ref: 'CHENF39031', source: 'premibel',
-      name: 'Chêne naturel Houston',
-      fullTitle: 'Chêne naturel houston 190X15X400mm',
-      productUrl: 'https://www.premibel.fr/parquet-flottant-chene-verni/CHENF39031/',
-      imageSourceUrl: 'https://www.premibel.fr/wp-content/uploads/2025/11/CHENF39031.jpg',
-      heroImage: PREMIBEL + 'CHENF39031.jpg',
-      catalogThumbnail: PREMIBEL + 'thumb.CHENF39031.jpg',
-      catalogThumbnailSource: 'renderer_crop',
-      checkedAt: '2026-09-08',
-      species: 'Chêne', pattern: 'lames', widthMm: 190, lengthMm: 1900,
-      lengthNote: 'tableau : 1900 mm · titre de la fiche : 400 mm — non arbitré',
-      thicknessMm: 15, finish: 'verni', aspect: 'Brossé, Satiné', premibelFamily: 'FLCHEN08',
-      tone: 'naturel',
-      /* Ce que l'adaptateur envoie au renderer. Uniquement des proprietes
-         que le moteur honore vraiment : materiau, motif, largeur, angle. */
-      renderProfile: {
-        materialFamily: 'chene-naturel',
-        pattern: 'lames',
-        widthM: 0.19,
-        lengthM: 1.9,
-        orientationDeg: 0,
-      },
-      /* L'exactitude, attribut par attribut — un seul mot pour tout le
-         produit cachait que la geometrie est juste et la matiere non. */
-      renderAccuracy: {
-        pattern: 'exact',
-        width: 'exact',
-        orientation: 'exact',
-        tone: 'approximate',
-        grain: 'approximate',
-        finish: 'approximate',
-      },
-      rendererMapping: {
-        status: 'approximate', familyId: 'chene-naturel', pattern: 'lames',
-        widthM: 0.19, familySource: 'le nôtre, absent du pilote du front, non validé',
-        exact: ['pattern', 'widthMm', 'angle'],
-        approximate: ['tone', 'grain', 'finish'],
-        unavailable: ['albedo', 'normal', 'roughness'],
-      },
-      visualAccuracy: 'approximate',
-    },
-    {
-      id: 'CHENF36014', ref: 'CHENF36014', source: 'premibel',
-      name: 'Chêne Colza',
-      fullTitle: 'CHENE COLZA 150X15',
-      productUrl: 'https://www.premibel.fr/parquet-flottant-chene-verni/CHENF36014/',
-      imageSourceUrl: 'https://www.premibel.fr/wp-content/uploads/2026/07/CHENF36014.jpg',
-      heroImage: PREMIBEL + 'CHENF36014.jpg',
-      catalogThumbnail: PREMIBEL + 'thumb.CHENF36014.jpg',
-      catalogThumbnailSource: 'premibel_photo_crop',
-      checkedAt: '2026-09-08',
-      species: 'Chêne', pattern: 'lames', widthMm: 150, lengthMm: 1900,
-      thicknessMm: 15, finish: 'verni', aspect: 'Brossé, Mat', premibelFamily: 'FLCHEN08',
-      tone: 'clair',
-      /* Ce que l'adaptateur envoie au renderer. Uniquement des proprietes
-         que le moteur honore vraiment : materiau, motif, largeur, angle. */
-      renderProfile: {
-        materialFamily: 'chene-caramel',  // LOT PHOTO.2 : couleur de la vignette, mesuree
-        pattern: 'lames',
-        widthM: 0.15,
-        lengthM: 1.9,
-        orientationDeg: 0,
-      },
-      /* L'exactitude, attribut par attribut — un seul mot pour tout le
-         produit cachait que la geometrie est juste et la matiere non. */
-      renderAccuracy: {
-        pattern: 'exact',
-        width: 'exact',
-        orientation: 'exact',
-        tone: 'approximate',
-        grain: 'approximate',
-        finish: 'approximate',
-      },
-      rendererMapping: {
-        status: 'approximate', familyId: 'chene-sable', pattern: 'lames',
-        widthM: 0.15, familySource: 'pilote du front (products.premibel-pilot.json)',
-        exact: ['pattern', 'widthMm', 'angle'],
-        approximate: ['tone', 'grain', 'finish'],
-        unavailable: ['albedo', 'normal', 'roughness'],
-      },
-      visualAccuracy: 'approximate',
-    },
-    {
-      id: 'CHENF36015', ref: 'CHENF36015', source: 'premibel',
-      name: 'Chêne Invisible Pivoine',
-      fullTitle: 'CHENE INVISIBLE PIVOINE 150X15',
-      productUrl: 'https://www.premibel.fr/parquet-flottant-chene-verni/CHENF36015/',
-      imageSourceUrl: 'https://www.premibel.fr/wp-content/uploads/2026/07/CHENF36015.jpg',
-      heroImage: PREMIBEL + 'CHENF36015.jpg',
-      catalogThumbnail: PREMIBEL + 'thumb.CHENF36015.jpg',
-      catalogThumbnailSource: 'premibel_photo_crop',
-      checkedAt: '2026-09-08',
-      species: 'Chêne', pattern: 'lames', widthMm: 150, lengthMm: 1900,
-      thicknessMm: 15, finish: 'verni', aspect: 'Brossé, Mat', premibelFamily: 'FLCHEN08',
-      tone: 'chaud',
-      /* Ce que l'adaptateur envoie au renderer. Uniquement des proprietes
-         que le moteur honore vraiment : materiau, motif, largeur, angle. */
-      renderProfile: {
-        materialFamily: 'chene-naturel',  // LOT PHOTO.2 : couleur de la vignette, mesuree
-        pattern: 'lames',
-        widthM: 0.15,
-        lengthM: 1.9,
-        orientationDeg: 0,
-      },
-      /* L'exactitude, attribut par attribut — un seul mot pour tout le
-         produit cachait que la geometrie est juste et la matiere non. */
-      renderAccuracy: {
-        pattern: 'exact',
-        width: 'exact',
-        orientation: 'exact',
-        tone: 'approximate',
-        grain: 'approximate',
-        finish: 'approximate',
-      },
-      rendererMapping: {
-        status: 'approximate', familyId: 'chene-rustique', pattern: 'lames',
-        widthM: 0.15, familySource: 'pilote du front (products.premibel-pilot.json)',
-        exact: ['pattern', 'widthMm', 'angle'],
-        approximate: ['tone', 'grain', 'finish'],
-        unavailable: ['albedo', 'normal', 'roughness'],
-      },
-      visualAccuracy: 'approximate',
-    },
-  ];
+  const PREMIBEL_DEMO_PRODUCTS = [...(window.PP_PREMIBEL_PRODUCTS || [])];
 
+  const commercialIds = new Set(PREMIBEL_DEMO_PRODUCTS.map(p => p.id));
+  PREMIBEL_DEMO_PRODUCTS.push(...(window.PP_PREMIBEL_CATALOG || []).filter(p => !commercialIds.has(p.id)));
+  PREMIBEL_DEMO_PRODUCTS.forEach(p => { if (p.renderable === undefined) { p.renderable=true; p.materialFidelity='representative'; } });
   PREMIBEL_DEMO_PRODUCTS.push(...(window.PP_PARQUET_INSPIRATIONS || []));
+  /* Material Finish V1: the product's own finish data (raw catalogue fields) travels with its render
+     profile. Before, renderProfile carried only family/pattern/size: the finish was lost here. */
+  PREMIBEL_DEMO_PRODUCTS.forEach(p => { if (p.renderProfile && !p.renderProfile.productFinish) p.renderProfile = { ...p.renderProfile, productFinish: { finish: p.finish ?? null, aspect: p.aspect ?? null } }; });
+  /* Material Assets V1: the profile names its product, so the engine can be told which REAL
+     material asset this product has (index loaded once; flag OFF = ignored by the renderer). */
+  PREMIBEL_DEMO_PRODUCTS.forEach(p => { if (p.renderProfile && !p.renderProfile.productId) p.renderProfile = { ...p.renderProfile, productId: p.id }; });
+  /* Trois sortes d'éléments, et l'interface ne les confond pas :
+       product      une référence Premibel réelle (fiche, réf., vignette) ;
+       inspiration  un style rendu par le moteur, PAS une référence vendue ;
+     la MATIÈRE, elle, est la famille de rendu (`renderProfile.materialFamily`)
+     qu'une référence emprunte : huit familles procédurales aujourd'hui, aucune
+     matière exacte d'un produit. */
+  PREMIBEL_DEMO_PRODUCTS.forEach((p) => { p.kind = p.source === 'inspiration' ? 'inspiration' : 'product'; });
+  /* Fidélité de la matière, pour chaque référence :
+       exact          matière construite sur la photo du produit lui-même
+                      (posée plus bas, quand le moteur confirme son atlas) ;
+       representative matière générique proche ;
+       preview_only   vignette disponible, aucune matière rendable ;
+       unavailable    ni vignette ni matière. */
+  PREMIBEL_DEMO_PRODUCTS.forEach((p) => {
+    if (p.kind !== 'product') return;
+    p.materialFidelity = p.renderable === false
+      ? ((p.thumbnail || p.catalogThumbnail) ? 'preview_only' : 'unavailable')
+      : 'representative';
+  });
+
+  /**
+   * Promeut en « exact » les références dont le moteur a réellement chargé
+   * la matière (atlas présent). Le profil représentatif est gardé à côté :
+   * il n'est plus utilisé, mais il dit d'où l'on vient.
+   */
+  function appliquerMatieresExactes(liste) {
+    let n = 0;
+    (liste || []).forEach((m) => {
+      const p = PREMIBEL_DEMO_PRODUCTS.find((x) => x.id === m.product);
+      if (!p) return;
+      if (p.materialFidelity !== 'exact') p.representativeProfile = p.renderProfile || null;
+      p.renderable = true;
+      p.materialFidelity = m.fidelity === 'photo-derived' ? 'representative' : 'exact';
+      p.materialSourceKind = m.fidelity || 'exact';
+      p.pattern = p.pattern || m.pattern;
+      p.widthMm = p.widthMm || m.widthMm;
+      p.lengthMm = p.lengthMm || m.lengthMm;
+      p.renderProfile = { materialFamily: m.material, pattern: m.pattern, widthM: m.widthMm / 1000,
+        lengthM: m.lengthMm / 1000, orientationDeg: 0,
+        /* Material Finish V1: the exact-material profile must keep the product's own finish. */
+        productFinish: { finish: p.finish ?? null, aspect: p.aspect ?? null }, productId: p.id };
+      n += 1;
+    });
+    return n;
+  }
+
+  /** Les comptes réels du catalogue, pour l'en-tête et le rapport. */
+  function compteCatalogue() {
+    const produits = PREMIBEL_DEMO_PRODUCTS.filter((p) => p.kind === 'product');
+    const rendables = produits.filter((p) => p.renderable !== false);
+    const de = (f) => produits.filter((p) => p.materialFidelity === f).length;
+    return {
+      total: PREMIBEL_DEMO_PRODUCTS.length,
+      produits: produits.length,
+      rendables: rendables.length,
+      exacts: de('exact'),
+      representatifs: de('representative'),
+      apercuSeul: de('preview_only'),
+      indisponibles: de('unavailable'),
+      vignetteSeule: produits.length - rendables.length,
+      inspirations: PREMIBEL_DEMO_PRODUCTS.length - produits.length,
+      matieres: new Set(PREMIBEL_DEMO_PRODUCTS.map((p) => p.renderProfile && p.renderProfile.materialFamily).filter(Boolean)).size,
+    };
+  }
+  /** Le résumé affiché sous la recherche : ce qu'on peut vraiment essayer. */
+  function resumeCatalogue() {
+    const c = compteCatalogue();
+    /* Une seule phrase pour tout le catalogue, au lieu de « Matière
+       indicative » répété sous chaque carte. */
+    return `${c.produits} références Premibel · ${c.rendables} à essayer`
+      + (c.exacts ? `, dont ${c.exacts} en rendu exact (« Exact »)` : '')
+      + ` · ${c.vignetteSeule} aperçus bientôt · ${c.inspirations} inspirations de style. Matières indicatives sauf mention « Exact ».`;
+  }
 
   /* Inspirations : une SÉLECTION ÉDITORIALE, écrite à la main. Aucune IA ne
      les a recommandées, et l'interface le dit. */
@@ -1353,16 +1277,57 @@
      ce qui exerce le repli pour de vrai.
      ===================================================================== */
   const RENDERED_ROOMS = ['sejour', 'chambre', 'piece-claire'];
+  const ORIGINAUX_LOCAUX = ['sejour', 'chambre', 'piece-claire', 'piece-arcades', 'bureau-vide'];
   const DEMO_RENDERINGS = {};
-  DEMO_ROOMS.forEach((room) => {
-    const set = { original: RENDERS + room.id + '.original.jpg' };
-    if (RENDERED_ROOMS.includes(room.id)) {
-      PREMIBEL_DEMO_PRODUCTS.filter((p) => p.source === 'premibel').forEach((p) => {
-        set[p.id] = RENDERS + room.id + '.' + p.id + '.jpg';
-      });
-    }
-    DEMO_RENDERINGS[room.id] = set;
-  });
+  function calculerRendus() {
+    Object.keys(DEMO_RENDERINGS).forEach((k) => delete DEMO_RENDERINGS[k]);
+    DEMO_ROOMS.forEach((r) => {
+      const set = { original: ORIGINAUX_LOCAUX.includes(r.id)
+        ? RENDERS + r.id + '.original.jpg' : '../web/assets/images/' + r.file };
+      if (RENDERED_ROOMS.includes(r.id)) {
+        (window.PP_PREMIBEL_PRODUCTS || []).forEach((p) => {
+          set[p.id] = RENDERS + r.id + '.' + p.id + '.jpg';
+        });
+      }
+      DEMO_RENDERINGS[r.id] = set;
+    });
+  }
+
+  /**
+   * Installe la bibliothèque de pièces calculée par `room-library.js`.
+   * `lib.categories` : [{ id, label, count, cover }] ; `lib.scenes` : les
+   * scènes PROPOSÉES du manifeste. Les tableaux gardent leur identité : tout
+   * le code qui les tient déjà voit la nouvelle liste.
+   */
+  function setRoomLibrary(lib) {
+    const cats = (lib && lib.categories) || [];
+    const libelle = Object.fromEntries(cats.map((c) => [c.id, c.label]));
+    DEMO_ROOMS.splice(0, DEMO_ROOMS.length, ...((lib && lib.scenes) || []).map((sc) => ({
+      id: sc.id,
+      label: sc.name,
+      category: libelle[sc.category] || sc.category,
+      categoryId: sc.category, surfaceType: sc.surfaceType,
+      categories: [sc.category, ...(sc.alsoIn || [])],
+      file: sc.image,
+      thumb: sc.thumbnail,
+      style: sc.style || null,
+      lighting: sc.lighting || null,
+      difficulty: sc.difficulty || null,
+    })));
+    ROOM_CATEGORIES.splice(0, ROOM_CATEGORIES.length, ...cats.map((c) => ({
+      id: c.id, label: c.label, count: c.count, cover: c.cover ? c.cover.id : null })));
+    CATEGORIES.splice(0, CATEGORIES.length, ...cats.map((c) => c.label));
+    if (!ROOM_CATEGORIES.some((c) => c.id === state.roomCategory)) state.roomCategory = null;
+    calculerRendus();
+    paintQuick();
+    if (!$('roomSheet').classList.contains('hidden')) paintRoomSheet();
+    if (typeof document.dispatchEvent === 'function' && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('rooms-ready'));
+  }
+
+  /** Les scènes d'une catégorie (par identifiant), dans l'ordre du manifeste. */
+  const scenesCategorie = (id) => DEMO_ROOMS.filter((r) => r.categories.includes(id));
+  /** Vignette d'une scène : la -640 du manifeste, sinon l'original. */
+  const thumbUrl = (r) => (r && r.thumb ? '../web/assets/images/' + r.thumb : originalUrl(r && r.id));
 
   const ANALYSIS = {
     success: { kind: 'ok', text: 'Pièce prête' },
@@ -1383,6 +1348,7 @@
   }
 
   function ecrireFavoris(ensemble) {
+    if(window.__retailerUX){window.__retailerUX.saveFavorites(ensemble);return;}
     /* Le stockage peut echouer : navigation privee, quota, site bloque. Ce
        n'est pas une raison pour que le coeur cesse de reagir a l'ecran. */
     try { localStorage.setItem(CLE_FAVORIS, JSON.stringify([...ensemble])); }
@@ -1430,8 +1396,10 @@
     productId: 'POINF36005',
     /* Un vrai produit porte sa largeur et sa finition : elles ne sont plus
        des réglages. Seul le sens de pose en est un. */
-    filters: { pattern: null, tone: null, widthMm: null, mood: null },
-    category: 'Séjour',
+    filters: { pattern: null, tone: null, widthMm: null, mood: null, apercu: true },
+    /* Catégorie ouverte dans les sélecteurs de pièce ; `null` = la liste
+       des catégories. */
+    roomCategory: null,
     analysis: 'success',
     ba: false, split: 0.5, insetBas: 0,
     /* Les favoris survivent au rechargement. On ne stocke QUE des
@@ -1462,6 +1430,9 @@
     applied: { key: null, source: null },
     appliedB: { key: null, source: null },
     applying: false,
+    /* `{ key, raison }` : l'échec du DERNIER choix de parquet, ou null. */
+    produitErreur: null,
+    applyGen: 0,
     pendingApply: false,
     /* Numero de la derniere intention (produit, piece, orientation,
        comparaison, import). Un resultat asynchrone qui revient avec un autre
@@ -1488,7 +1459,7 @@
     .filter((k) => PREMIBEL_DEMO_PRODUCTS.some((p) => p.pattern === k));
   const presentTones = () => Object.keys(TONES)
     .filter((k) => PREMIBEL_DEMO_PRODUCTS.some((p) => p.tone === k));
-  const presentWidths = () => [...new Set(PREMIBEL_DEMO_PRODUCTS.map((p) => p.widthMm))]
+  const presentWidths = () => [...new Set(PREMIBEL_DEMO_PRODUCTS.map((p) => p.widthMm).filter(mm => mm > 0))]
     .sort((a, b) => a - b);
 
   /* =====================================================================
@@ -1511,7 +1482,7 @@
     /* Le critère demandé n'est pas négociable ; le reste départage. */
     const keys = Object.keys(change);
     const eligible = PREMIBEL_DEMO_PRODUCTS
-      .filter((p) => keys.every((k) => p[k] === change[k]));
+      .filter((p) => p.renderable !== false && keys.every((k) => p[k] === change[k]));
     if (!eligible.length) return null;
     return eligible.slice().sort((a, b) => score(b) - score(a))[0];
   }
@@ -1520,7 +1491,8 @@
     if (state.source === 'uploaded' && state.uploaded) {
       return { id: 'uploaded', label: state.uploaded.name, category: null };
     }
-    return DEMO_ROOMS.find((r) => r.id === state.roomId) || DEMO_ROOMS[0];
+    return DEMO_ROOMS.find((r) => r.id === state.roomId) || DEMO_ROOMS[0]
+      || { id: state.roomId, label: '', category: null, categories: [] };
   }
 
   /** Chemin du rendu demandé, ou `null` s'il manque. */
@@ -1612,8 +1584,8 @@
     try { return new URLSearchParams(window.location.search).get('engine'); }
     catch { return null; }
   })();
-  const EXTERNAL_DEFAULT = '../../pose-parquet.com/outils/studio.html?perf=1';
-  const ENGINE_URL = ENGINE_PARAM === 'external' ? EXTERNAL_DEFAULT : ENGINE_PARAM;
+  // L'ancien moteur externe n'est plus utilisable dans ce produit.
+  const ENGINE_URL = null; // Renderer local uniquement.
   /** Vrai quand on demande explicitement l'ancien moteur externe. */
   const WANT_EXTERNAL = Boolean(ENGINE_URL);
 
@@ -1643,10 +1615,27 @@
     let studio = null;
     let refusScene = null;
     let mode = 'static';
+    /* Vrai quand la connexion au moteur a abouti, dans un sens ou dans l'autre. */
+    let etabli = false;
+    /* Préchargement des pièces : une file courte, une pièce à la fois. */
+    let filePieces = [];
+    let pieceEnCours = null;
+    const piecesPretes = new Set();
+    const auRepos = (f) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 800 }) : setTimeout(f, 120));
+    function pomperPieces() {
+      const id = filePieces.shift();
+      if (!id) { pieceEnCours = null; return; }
+      pieceEnCours = id;
+      auRepos(() => {
+        studio.prechargerPiece(id).then((ok) => { if (ok) piecesPretes.add(id); }, () => {})
+          .finally(() => { pieceEnCours = null; pomperPieces(); });
+      });
+    }
     let capabilities = { ...CAPABILITIES_NONE };
     let ready = null;
     let lastMs = null;
     let lastHit = null;      /* la derniere application venait-elle du cache ? */
+    let activeFrame = null, activeProfile = null, activeAngle = 0;
     let lastKey = null;      /* la clef d'etat de la derniere application */
     let refus = null;        /* une commande refusee par le moteur, en clair */
     let engineScene = null;  /* la piece ouverte DANS le moteur */
@@ -1702,6 +1691,7 @@
        d'insertion ; relire une entree la reinsere, la plus ancienne clef est
        donc bien la moins recemment servie. */
     const renderCache = new Map();
+    let sceneRevision = 0;
 
     /**
      * Clef d'un etat de rendu.
@@ -1729,10 +1719,11 @@
      */
     function getRenderStateKey(profile, orientationDeg) {
       const width = Number.isFinite(profile.widthM) ? profile.widthM.toFixed(4) : 'auto';
-      return [`api${ENGINE_API_VERSION}`, engineScene || 'aucune',
+      return [`api${ENGINE_API_VERSION}`, engineScene || 'aucune', `scene-v${sceneRevision}`, studio?.geometryKey || 'legacy',
         profile.materialFamily, profile.pattern, width,
         Number.isFinite(profile.lengthM) ? profile.lengthM.toFixed(4) : 'auto',
-        Number(orientationDeg) || 0, profile.scale || 1].join('|');
+        Number(orientationDeg) || 0, profile.scale || 1,
+        profile.productFinish ? `${profile.productFinish.finish ?? ''}~${profile.productFinish.aspect ?? ''}` : '', profile.productId || ''].join('|');
     }
 
     function cacheGet(key) {
@@ -1848,7 +1839,7 @@
     function connect() {
       if (ready) return ready;
       if (!WANT_EXTERNAL) {
-        ready = connectLocal().then(
+        ready = connectLocal().finally(() => { etabli = true; }).then(
           (local) => {
             if (!local) {
               mode = 'static';
@@ -1953,6 +1944,35 @@
     }
 
     return {
+      get connecte() { return etabli; },
+      /** Les matières exactes que le moteur a réellement chargées. */
+      get matieresExactes() {
+        return mode === 'live' && studio && Array.isArray(studio.matieresExactes) ? studio.matieresExactes : [];
+      },
+
+      /**
+       * Précharge des pièces de démonstration (photo, scène, éclairement),
+       * une à la fois, pendant les temps morts. Une nouvelle liste remplace
+       * l'ancienne : on ne prépare que ce qui est à l'écran. Rien n'entre
+       * dans la file des opérations : une ouverture demandée passe devant.
+       */
+      prechargerPieces(ids, { devant = false } = {}) {
+        if (mode !== 'live' || !studio || typeof studio.prechargerPiece !== 'function') return false;
+        const voulues = ids.filter((id) => id && id !== engineScene && !piecesPretes.has(id));
+        filePieces = devant ? [...voulues, ...filePieces.filter((x) => !voulues.includes(x))] : voulues.slice(0, 4);
+        if (!pieceEnCours) pomperPieces();
+        return true;
+      },
+      get piecesPretes() { return [...piecesPretes]; },
+
+      /** Matières des cartes visibles du catalogue, préparées en temps mort. */
+      prechargerMatieres(profils) {
+        if (mode !== 'live' || !studio || typeof studio.prechargerMatieres !== 'function') return 0;
+        return studio.prechargerMatieres(profils);
+      },
+      matierePrete(profil) {
+        return Boolean(mode === 'live' && studio && typeof studio.matierePrete === 'function' && studio.matierePrete(profil));
+      },
       get mode() { return mode; },
       /** `local` ou `external` — pour le bandeau de developpement. */
       get engine() { return WANT_EXTERNAL ? 'external' : 'local'; },
@@ -1983,7 +2003,7 @@
       },
 
       /** Vide les captures retenues : a l'import d'une photo, par exemple. */
-      forget() { renderCache.clear(); },
+      forget() { sceneRevision += 1; renderCache.clear(); activeFrame = null; activeProfile = null; },
 
       /**
        * Lance la fabrication de la tuile du produit SELECTIONNE, tout de
@@ -2024,6 +2044,11 @@
        * savoir qu'il avait abouti. Le moteur local, lui, rend une promesse
        * qui se resout quand la scene est reellement installee. On l'attend.
        */
+      invalidateRoom(id) {
+        studio?.invalidateRoom?.(id);
+        if(engineScene===id)engineScene=null;
+        sceneRevision+=1;renderCache.clear();activeFrame=null;
+      },
       openRoom(sceneId) {
         if (mode !== 'live' || !studio) return Promise.resolve(false);
         return enFile(async () => {
@@ -2032,6 +2057,8 @@
           /* Apres l'attente, jamais avant : une ouverture qui echoue ne doit
              pas laisser croire que la scene du moteur a change. */
           engineScene = sceneId;
+          sceneRevision += 1;
+          activeFrame = null; activeProfile = null;
           return true;
         });
       },
@@ -2060,16 +2087,21 @@
           }
           refusScene = null;
           engineScene = 'uploaded';
+          sceneRevision += 1;
+          renderCache.clear(); activeFrame = null; activeProfile = null;
+          // A new revision also isolates frames that share the uploaded id.
           return true;
         });
       },
-      openManualPhotoScene(url, w, h) {
+      openManualPhotoScene(url, w, h, options = {}) {
         if (mode !== 'live' || !studio || typeof studio.openManualScene !== 'function') {
           return Promise.resolve(false);
         }
         return enFile(async () => {
-          try { await studio.openManualScene(url, w, h, 'uploaded'); } catch { engineScene = null; return false; }
+          try { await studio.openManualScene(url, w, h, 'uploaded', options); } catch { engineScene = null; return false; }
           engineScene = 'uploaded';
+          sceneRevision += 1;
+          renderCache.clear(); activeFrame = null; activeProfile = null;
           return true;
         });
       },
@@ -2079,11 +2111,14 @@
          reste du contrat. Un moteur qui ne les a pas rend faux, et
          l'interface n'affiche pas l'outil. */
       pinceau: {
+        commit() { return !!(studio && typeof studio.commitStrokeEdits === 'function' && studio.commitStrokeEdits()); },
+        /* La même validation, attendue : l'éclairage du nouveau sol est reconstruit en asynchrone. */
+        commitAndWait() { return studio && typeof studio.commitStrokeEdits === 'function' ? Promise.resolve(studio.commitStrokeEdits()) : Promise.resolve(false); },
         disponible() { return !!(studio && typeof studio.beginStroke === 'function'); },
         begin(mode, radius, point) { return !!(studio && typeof studio.beginStroke === 'function' && studio.beginStroke(mode, radius, point)); },
         extend(point) { return !!(studio && typeof studio.extendStroke === 'function' && studio.extendStroke(point)); },
-        end() { return !!(studio && typeof studio.endStroke === 'function' && studio.endStroke()); },
-        undo() { return !!(studio && typeof studio.undoStroke === 'function' && studio.undoStroke()); },
+        end() { return !!(studio && typeof studio.endStroke === 'function' && studio.endStroke({ deferRender: true })); },
+        undo() { return !!(studio && typeof studio.undoStroke === 'function' && studio.undoStroke({ deferRender: true })); },
         overlay() { return studio && typeof studio.coverageOverlay === 'function' ? studio.coverageOverlay() : null; },
       },
 
@@ -2106,20 +2141,23 @@
        * difference entre « chaud » et « froid » dans les mesures.
        */
       applyProfile(profile, orientationDeg) {
-        if (mode !== 'live' || !studio) return Promise.resolve(null);
+        if (mode !== 'live' || !studio || !studio.placementResolved) return Promise.resolve(null);
         return enFile(() => this.applyProfileMaintenant(profile, orientationDeg));
       },
 
       /* Le corps, hors file : ne l'appeler que depuis `applyProfile`. */
       async applyProfileMaintenant(profile, orientationDeg) {
+        if(!studio?.placementResolved)return null;
         if (mode !== 'live' || !studio) return null;
         const t0 = performance.now();
         const key = getRenderStateKey(profile, orientationDeg);
         lastKey = key;
+        activeProfile = { ...profile }; activeAngle = orientationDeg || 0;
         const deja = cacheGet(key);
         if (deja) {
           lastHit = true;
           lastMs = Math.round(performance.now() - t0);
+          activeFrame = deja;
           return deja;
         }
         lastHit = false;
@@ -2145,25 +2183,60 @@
           return null;
         }
         if (typeof studio.setScale === 'function' && studio.setScale(profile.scale || 1) !== true) return null;
+        if (typeof studio.setProductFinish === 'function') studio.setProductFinish(profile.productFinish || null);
+        if (typeof studio.setMaterialAsset === 'function') { const MA = window.__materialAssets; studio.setMaterialAsset(profile.productId && MA ? MA.resolve(MA.index, profile.productId) : null); }
         refus = null;
 
         /* L'abonnement est pris AVANT les commandes qui declenchent un
            rendu : un rendu tres rapide ne doit pas passer entre les deux. */
-        const attente = nextRender(20000);
-        studio.selectMaterial(profile.materialFamily);
+        const localExplicit = !WANT_EXTERNAL && typeof studio.rendre === 'function';
+        const attente = localExplicit ? null : nextRender(20000);
+        if (studio.selectMaterial(profile.materialFamily) === false) {
+          refus = 'matière refusée par le moteur : ' + profile.materialFamily;
+          return null;
+        }
         if (capabilities.orientation) studio.setAngle(orientationDeg || 0);
         studio.setPattern(profile.pattern);
-        const abouti = await attente;
+        // Un événement ancien ne doit pas valider la nouvelle matière.
+        const abouti = localExplicit ? (await studio.rendre() ? 'fin' : null) : await attente;
         lastMs = Math.round(performance.now() - t0);
-        /* On ne retient que ce que le moteur a fini de peindre. */
+        /* Rien de peint pour CETTE demande (délai de garde, ou zéro du
+           moteur) : on ne rend rien. Rendre `studio.canvas` ici présentait
+           le dernier état peint — parfois le produit d'avant — sous la clef
+           du nouveau : un parquet faux, marqué « rendu ». */
+        if (abouti === null) return null;
+        /* On ne retient que ce que le moteur a fini de peindre ; un
+           brouillon de CETTE demande s'affiche, mais n'entre pas au cache. */
         if (abouti !== 'fin') return studio.canvas;
-        return cachePut(key, studio.canvas) || studio.canvas;
+        activeFrame = cachePut(key, studio.canvas) || studio.canvas;
+        return activeFrame;
       },
 
       get supportsScale() { return Boolean(studio && typeof studio.setScale === 'function'); },
-      visitSnapshot() { return studio && typeof studio.visitSnapshot === 'function' ? studio.visitSnapshot() : null; },
-      geometryDiagnostics() { return studio && typeof studio.geometryDiagnostics === 'function' ? studio.geometryDiagnostics() : null; },
-      get canvas() { return studio && studio.canvas; },
+      visitSnapshot() { const snapshot = studio && typeof studio.visitSnapshot === 'function' ? studio.visitSnapshot() : null; return snapshot ? { ...snapshot, canvas: activeFrame || snapshot.canvas } : null; },
+      diagnosticSnapshot() { if(!DEV)return null;const snap=studio?.diagnosticSnapshot(activeProfile,activeAngle);return snap?{...snap,canvas:activeFrame||snap.canvas,renderAvailable:Boolean(activeFrame)}:null; },
+      diagnosticForegroundOverlayFrame() { return DEV ? studio?.diagnosticForegroundOverlayFrame() : null; },
+      diagnosticCompositeFrame(mode=0) { return DEV ? studio?.diagnosticCompositeFrame(mode,activeProfile,activeAngle) : Promise.resolve(null); },
+      diagnosticForegroundFrame() { return DEV ? studio?.diagnosticForegroundFrame(activeProfile,activeAngle) : Promise.resolve(null); },
+      diagnosticFlatFrame(profile=null,angle=activeAngle) { return DEV ? studio?.diagnosticFlatFrame(profile||activeProfile,angle) : Promise.resolve(null); },
+      diagnosticNeutralFrame() { return DEV ? studio?.diagnosticNeutralFrame(activeProfile,activeAngle) : Promise.resolve(null); },
+        diagnosticUnlitFrame() { return DEV ? studio?.diagnosticUnlitFrame(activeProfile,activeAngle) : Promise.resolve(null); },
+      geometryDiagnostics(profile = activeProfile, angle = activeAngle) { return studio && typeof studio.geometryDiagnostics === 'function' ? studio.geometryDiagnostics(profile, angle) : null; },
+      renderQualityDiagnostics(){return studio?.renderQualityDiagnostics()||null;},
+      setSampling(options){if(!DEV)return false;studio?.setSampling(options);sceneRevision+=1;renderCache.clear();return true;},
+      async refineResolution(request,profile,angle){return enFile(async()=>{if(!studio?.placementResolved)return null;const changed=await studio.refineResolution(request);if(!changed)return null;sceneRevision+=1;renderCache.clear();activeFrame=null;return this.applyProfileMaintenant(profile,angle);});},
+      async exportSource(profile,angle){return enFile(async()=>{if(!studio?.placementResolved)return null;const q=studio.renderQualityDiagnostics();await studio.refineResolution({pixelWidth:q.source.width,pixelHeight:q.source.height});sceneRevision+=1;renderCache.clear();activeFrame=null;return this.applyProfileMaintenant(profile,angle);});},
+      get placementKey(){return studio?.placementKey;},
+      placementSnapshot(){return studio?.placementSnapshot();},
+      beginPlacement(){studio?.beginPlacement();activeFrame=null;renderCache.clear();},
+      cancelPlacement(){studio?.cancelPlacement();sceneRevision+=1;renderCache.clear();activeFrame=null;},
+      get placementResolved(){return studio?.placementResolved===true;},
+      confirmPlacement(options){const ok=studio?.confirmPlacement(options);if(ok){sceneRevision+=1;renderCache.clear();activeFrame=null;}return ok;},
+      diagnosticPlacementFrame(profile=null,angle=0){return DEV?studio?.diagnosticPlacementFrame(profile,angle):Promise.resolve(null);},
+      get placementQuality() { return studio?.placementQuality || null; },
+      adjustPlacement(options) { const ok=studio?.adjustPlacement(options); if(ok){sceneRevision+=1;renderCache.clear();activeFrame=null;} return ok; },
+      get geometryValidation() { return studio?.geometryValidation || null; },
+      get canvas() { return activeFrame || (studio && studio.canvas); },
     };
   })();
 
@@ -2176,6 +2249,7 @@
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     try {
       c.getContext('2d').drawImage(source, 0, 0);
+      window.__wallPaint?.captureLayer(id, c);
       return true;
     } catch { return false; }
   }
@@ -2193,6 +2267,8 @@
      une photo, rien de plus, et l'interface ne promet rien d'autre.
      ===================================================================== */
   let pendingFit = false;
+  let pendingSceneFocus = null;
+  let viewportUserMoved = false;
   /* 1 = la photo couvre le cadre. Un geste ne descend jamais en dessous :
      il n'y a aucune raison de faire apparaitre du vide en zoomant. La seule
      porte vers les bandes est la commande explicite « Ajuster ». */
@@ -2209,8 +2285,22 @@
     if (state.source === 'uploaded' && state.uploaded) {
       return { w: state.uploaded.w || 1200, h: state.uploaded.h || 800 };
     }
-    return { w: 1200, h: 800 };
+    const photo = $('photo');
+    const expected = originalUrl(room()?.id);
+    if (photo.complete && photo.naturalWidth && photo.getAttribute('src') === expected) {
+      return { w: photo.naturalWidth, h: photo.naturalHeight };
+    }
+    if (adapter.scene === room()?.id && adapter.canvas?.width) {
+      return { w: adapter.canvas.width, h: adapter.canvas.height };
+    }
+    return { w: 1200, h: 800 }; // Loading placeholder only, never the final aspect ratio.
   }
+
+  $('photo').addEventListener('load', () => {
+    // Intrinsic dimensions may arrive after the first fit; preserve later user gestures.
+    if (!viewportUserMoved) cadrageAuto(false);
+    else setVp(state.vp, false);
+  });
 
   const stageBox = () => $('stage').getBoundingClientRect();
 
@@ -2247,9 +2337,13 @@
   /* Plancher d'un GESTE de zoom : jamais sous la couverture, et jamais plus
      bas qu'on n'est deja. Depuis « Ajuster » (z < 1), zoomer en arriere ne
      fait donc rien — et ne saute surtout pas a 100 %. */
-  const zoomFloor = () => Math.min(ZOOM_MIN, state.vp.z);
+  /* A8 (D25) : `fitAll` peut descendre SOUS zContain (barre basse, A1) ; le
+     plancher d'un geste ne remonte jamais au-dessus du zoom courant, sinon
+     « zoom arrière » grossit la photo et remet le sol sous la fiche. */
+  const zoomFloor = () => Math.min(zContain(), state.vp.z);
+  function zoomCeiling(){const q=adapter.renderQualityDiagnostics?.(),b=sceneSize();if(!q?.source?.width)return ZOOM_MAX;return Math.max(zContain(),Math.min(ZOOM_MAX,Math.min((q.rasterLimit?.width||q.source.width)/b.w,(q.rasterLimit?.height||q.source.height)/b.h)/(fitScale()*Math.max(1,devicePixelRatio||1))));}
 
-  /** Borne la translation : l'image couvre toujours le cadre, ou se centre.
+  /** Borne la translation en conservant le point du geste dans les marges.
    *
    * `state.insetBas` (LOT PHOTO.3) : la hauteur du tiroir ouvert, en pixels
    * du cadre. Tant qu'il est ouvert, la photo peut REMONTER d'autant : le bas
@@ -2264,8 +2358,8 @@
     const dh = h * s;
     const hauteur = b.height - Math.max(0, state.insetBas || 0);
     const out = { z: v.z, x: v.x, y: v.y };
-    out.x = dw <= b.width ? (b.width - dw) / 2 : Math.min(0, Math.max(b.width - dw, v.x));
-    out.y = dh <= hauteur ? (hauteur - dh) / 2 : Math.min(0, Math.max(hauteur - dh, v.y));
+    out.x = dw <= b.width ? Math.max(0,Math.min(b.width-dw,v.x)) : Math.min(0, Math.max(b.width - dw, v.x));
+    out.y = dh <= hauteur ? Math.max(0,Math.min(hauteur-dh,v.y)) : Math.min(0, Math.max(hauteur - dh, v.y));
     return out;
   }
 
@@ -2279,17 +2373,21 @@
     const { w, h } = sceneSize();
     const v = shown || state.vp;
     const s = fitScale() * v.z;
-    const t = `translate3d(${v.x.toFixed(2)}px, ${v.y.toFixed(2)}px, 0) scale(${s.toFixed(5)})`;
+    const b = stageBox();
+    const view = window.__createViewTransform({imageWidth:w,imageHeight:h,viewportWidth:b.width,viewportHeight:b.height,zoom:v.z,offsetX:v.x,offsetY:v.y});
+    const t = view.css;
+    window.__viewTransform = view;
     document.querySelectorAll('[data-vp]').forEach((el) => {
       el.style.width = `${w}px`;
       el.style.height = `${h}px`;
       el.style.transform = t;
     });
-    $('zLevel').textContent = `${Math.round(state.vp.z * 100)} %`;
+    $('zLevel').textContent = `${Math.round(state.vp.z / zContain() * 100)} %`;
     $('zOut').disabled = state.vp.z <= zoomFloor() + 1e-4;
-    $('zIn').disabled = state.vp.z >= ZOOM_MAX - 1e-4;
+    $('zIn').disabled = state.vp.z >= zoomCeiling() - 1e-4;
     /* « Ajuster » n'a de sens que si la photo deborde du cadre. */
     $('zFit').disabled = state.vp.z <= zContain() + 1e-4;
+    window.dispatchEvent(new Event('pp:view-transform'));
   }
 
   function setVp(next, animate) {
@@ -2345,37 +2443,75 @@
   }
 
   /** Sur téléphone, remplir le cadre en privilégiant le bas de la pièce. */
+  const compactViewport = () => window.innerWidth <= 700 || (window.innerWidth <= 1000 && window.innerHeight <= 500);
   function fitMobile(animate) {
     pendingFit = false;
-    const b = stageBox(), { w, h } = sceneSize(), sc = fitScale();
-    setVp({ z: 1, x: (b.width - w * sc) / 2, y: b.height - h * sc }, animate);
+    const b = stageBox(), { w, h } = sceneSize();
+    /* A13 (D25) : sur téléphone portrait, une photo PAYSAGE « entière » ne
+       prenait que ~30 % de l'écran (bandes vides dessous). On remplit le cadre,
+       mais sans garder moins de la MOITIÉ de la largeur de la pièce, et le bas
+       (le sol) reste au-dessus de la barre ancrée en bas (pinceau). */
+    const haut = b.height - Math.max(0, state.insetBas || 0), hUtile = haut - reserveBarreBasse(b);
+    const sc = Math.min(Math.max(containScale(), Math.min(fitScale(), b.width / (w * 0.5))), hUtile > 0 ? hUtile / h : Infinity);
+    /* Centrée comme la photo : `floorFocus` (plus longue bande de sol libre)
+       est tiré vers un bord par les meubles et coupait la table ou l'îlot. */
+    const x = (b.width - w * sc) / 2;
+    setVp({ z: sc / fitScale(), x, y: hUtile - h * sc }, animate);
   }
 
   /** Toute la photo : des bandes, mais rien de coupe. Sur demande seulement. */
   function fitAll(animate) {
     pendingFit = false;
-    setVp({ z: zContain(), x: 0, y: 0 }, animate);
+    const b=stageBox(),{w,h}=sceneSize();
+    /* A1 (D25) : la barre ancrée en bas (fiche produit, encart, outils du
+       pinceau) recouvre le bas du cadre — le SOL. Photo verticale sur
+       ordinateur (H02, V3-04) : « Proposition à vérifier » et pas un pixel de
+       parquet visible, pinceau inutilisable. La photo entière tient donc
+       au-dessus de cette barre ; une photo bornée par la largeur garde son échelle. */
+    const haut=b.height-Math.max(0,state.insetBas||0), hUtile=haut-reserveBarreBasse(b);
+    const sc=Math.min(containScale(), hUtile>0 ? hUtile/h : Infinity);
+    /* Centrée comme avant ; remontée seulement de ce que la barre cachait. */
+    setVp({ z: sc/fitScale(), x: (b.width-w*sc)/2, y: Math.max(0,Math.min((haut-h*sc)/2, hUtile-h*sc)) }, animate);
   }
+  /** Hauteur (px du cadre) masquée par la barre la plus haute ancrée en bas. */
+  function reserveBarreBasse(b) {
+    let reserve = 0;
+    ['card', 'noscene', 'floorTools'].forEach((id) => {
+      const el = $(id);
+      if (!el || el.classList.contains('hidden') || !el.offsetParent) return;
+      const r = el.getBoundingClientRect();
+      if (r.height && r.bottom >= b.bottom - 48 && r.top > b.top + b.height / 2) reserve = Math.max(reserve, b.bottom - r.top + 8);
+    });
+    return Math.min(reserve, b.height * 0.3);
+  }
+  /* A13 (D25) : cadrage AUTOMATIQUE (ouverture, 1er rendu, pinceau,
+     redimensionnement). Téléphone : `fitMobile` ; sinon `fitAll` (A1).
+     « Ajuster » (zFit) reste `fitAll` : toute la photo, sur demande. */
+  const cadrageAuto = (animate) => (compactViewport() ? fitMobile(animate) : fitAll(animate));
 
   /* Le recentrage d'ouverture est differe d'une frame, le temps que le cadre
      ait une taille. Si l'utilisateur agit d'ici la, son geste gagne : un
      recentrage qui ecrase une action deliberee est un bug, pas une
      initialisation. */
   function scheduleFit() {
+    viewportUserMoved = false;
+    pendingSceneFocus = room()?.id;
     pendingFit = true;
     /* Un timer, pas requestAnimationFrame : un onglet en arriere-plan ne
        peint pas, donc ses rAF ne se declenchent pas — et l'ajustement ne se
        ferait jamais. Le rAF sert a peindre, pas a porter de l'etat. */
-    setTimeout(() => { if (pendingFit) { if (window.innerWidth <= 700) fitMobile(false); else fitToView(false); } }, 0);
+    setTimeout(() => { if (pendingFit) cadrageAuto(false); }, 0);
   }
 
   /** Zoome en gardant le point (px, py) du cadre sous le curseur. */
   function zoomAt(factor, px, py, animate) {
+    viewportUserMoved = true;
+    pendingSceneFocus = null;
     pendingFit = false;
     const b = stageBox();
     const cx = px == null ? b.width / 2 : px;
     const cy = py == null ? b.height / 2 : py;
-    const z = Math.min(ZOOM_MAX, Math.max(zoomFloor(), state.vp.z * factor));
+    const z = Math.min(zoomCeiling(), Math.max(zoomFloor(), state.vp.z * factor));
     const s0 = fitScale() * state.vp.z;
     const s1 = fitScale() * z;
     if (!s0) return;
@@ -2391,21 +2527,23 @@
   const pointers = new Map();
   let pinch = null;
 
-  const GESTES_EXCLUS = '#zoombar, #nav, #tools, #card, #cardB, #noscene, #floorTools, #status, .veil, .visit-layer';
+  const GESTES_EXCLUS = '#placementAdjust, #placementControlOverlay, #placementControlPanel, #zoombar, #nav, #tools, #card, #cardB, #noscene, #floorTools, #status, #split, #compareViewControls, #comparisonSides, .veil, .visit-layer';
   function onDown(e) {
+    pendingSceneFocus = null;
     /* Toute barre de commandes posée SUR la scène est exclue du glisser. La
        barre « photo sans parquet » et les outils du pinceau manquaient : le
        pointerdown capturait le pointeur pour la scène, et leurs boutons ne
        recevaient jamais le clic — « Ajuster le sol », « Réessayer », « Terminé »
        étaient morts. MISSION STABILISATION. */
     if (e.target.closest(GESTES_EXCLUS)) return;
+    viewportUserMoved = true;
     e.preventDefault();
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if ($('stage').setPointerCapture) { try { $('stage').setPointerCapture(e.pointerId); } catch { /* ignore */ } }
     $('stage').classList.add('grabbing');
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
-      pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), z: state.vp.z };
+      const box=stageBox(),mid={x:(a.x+b.x)/2-box.left,y:(a.y+b.y)/2-box.top};pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), z: state.vp.z,anchor:window.__viewTransform.viewportToImage(mid) };
     }
   }
 
@@ -2420,8 +2558,8 @@
       const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
       if (pinch.dist > 4) {
         const mid = { x: (p1.x + p2.x) / 2 - b.left, y: (p1.y + p2.y) / 2 - b.top };
-        const target = Math.min(ZOOM_MAX, Math.max(zoomFloor(), pinch.z * (dist / pinch.dist)));
-        zoomAt(target / state.vp.z, mid.x, mid.y, false);
+        const target = Math.min(zoomCeiling(), Math.max(zoomFloor(), pinch.z * (dist / pinch.dist)));
+        const scale=fitScale()*target;setVp({z:target,x:mid.x-pinch.anchor.x*scale,y:mid.y-pinch.anchor.y*scale},false);
       }
       return;
     }
@@ -2448,6 +2586,7 @@
 
   function onDouble(e) {
     if (e.target.closest(GESTES_EXCLUS)) return;
+    viewportUserMoved = true;
     const b = stageBox();
     zoomAt(e.shiftKey ? 1 / 1.8 : 1.8, e.clientX - b.left, e.clientY - b.top, true);
   }
@@ -2525,15 +2664,29 @@
      ancres. `resize` ne dit rien de tout cela ; l'observateur du stage, si.
      Mesure : un cadre passe de 1100 a 1920 px avec un zoom a 250 % laissait
      11 px de vide, parce que rien n'avait reborne le viewport. */
-  const reborner = () => { if (state.source) setVp(state.vp, false); };
+  const reborner = () => {
+    if (!state.source) return;
+    if (!viewportUserMoved) cadrageAuto(false);
+    else setVp(state.vp, false);
+  };
   // Safari distingue la hauteur de mise en page de la zone réellement visible.
   function suivreHauteurVisible() {
-    const hauteur = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-    if (hauteur > 0) document.documentElement.style.setProperty('--app-height', `${hauteur}px`);
+    const visible = window.visualViewport;
+    const hauteur = visible ? visible.height : window.innerHeight;
+    if (hauteur > 0) {
+      const layoutHeight = Number(window.innerHeight) || hauteur;
+      const basMasque = Math.max(0, layoutHeight - hauteur - (visible?.offsetTop || 0));
+      document.documentElement.style.setProperty('--app-height', `${hauteur}px`);
+      document.documentElement.style.setProperty('--viewport-bottom-inset', `${basMasque}px`);
+    }
   }
   suivreHauteurVisible();
   window.addEventListener('resize', suivreHauteurVisible);
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', suivreHauteurVisible);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', suivreHauteurVisible);
+    window.visualViewport.addEventListener('scroll', suivreHauteurVisible);
+  }
+  window.addEventListener('pageshow', suivreHauteurVisible);
   window.addEventListener('resize', reborner);
   if (typeof ResizeObserver === 'function') new ResizeObserver(reborner).observe($('stage'));
 
@@ -2559,6 +2712,7 @@
      pendant ce temps — on reborne au retour. */
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
+    suivreHauteurVisible();
     reborner();
     /* Meme raison, et la meme qu'au-dessus : les observations de taille sont
        livrees avec les frames. Un onglet cache n'en produit pas, donc la
@@ -2607,8 +2761,13 @@
   /** Garde l'ancien rendu visible pendant le fondu du nouveau. */
   let fadeTimer = 0;
   function beginFade() {
-    if (REDUCED || !$('after').width) return;
-    paintLayer('afterPrev', $('after'));
+    if (REDUCED) return;
+    /* Premier parquet sur la photo : pas d'ancien rendu à garder dessous, le
+       nouveau apparaît en fondu sur la photo d'origine (12 octobre 2026 ;
+       avant, il surgissait d'un coup). La couche d'appoint est vidée : elle
+       pourrait porter le sol d'une autre pièce. */
+    if (!$('after').width || $('clipA').classList.contains('hidden')) { $('afterPrev').width = 0; $('afterPrev').height = 0; }
+    else paintLayer('afterPrev', $('after'));
     $('after').classList.add('fading');
     /* Meme regle que pour le viewport : pas de rAF pour porter un etat. Le
        double rAF qui retirait la classe ne se declenchait jamais quand
@@ -2620,65 +2779,186 @@
     fadeTimer = setTimeout(() => $('after').classList.remove('fading'), 40);
   }
 
+  /* =====================================================================
+     Application d'un parquet : IDLE -> APPLYING -> RENDERED | ERROR
+
+     Le statut « Application… » n'existe que tant qu'AUCUNE image du dernier
+     choix n'est à l'écran. Il ne dépend pas d'un événement secondaire du
+     moteur : dès qu'une frame de la clef demandée est présentée (capture de
+     démonstration exacte, ou rendu du moteur), il disparaît.
+
+     Le bug du 12 octobre 2026 : la capture de démonstration du produit était
+     déjà affichée, mais le statut attendait la fin du moteur — ouverture de
+     la pièce (cartes de lumière, ~5 s de fil principal sur la chambre) puis
+     tuile du worker (8 à 15 s sur le PC de développement chargé). Le parquet
+     était visible, « Application… » restait affiché.
+
+     Jamais APPLYING pour toujours : un délai de garde fait sortir en ERROR
+     (« Impossible d'appliquer ce parquet », Réessayer). Un résultat tardif
+     reste accepté s'il correspond encore au dernier choix.
+     ===================================================================== */
+  const APPLY_TIMEOUT_MS = (() => {
+    const v = DEV ? Number(new URLSearchParams(location.search).get('ptimeout')) : 0;
+    return v > 0 ? v : 25000;
+  })();
+  let gardeApplication = 0;
+
+  /** L'état du produit à l'écran, pour la clef courante. */
+  function etatApplication() {
+    if (!state.source || photoSansScene()) return 'idle';
+    /* RT-F6 (A7) : un tracé vierge sans trait validé ne pose rien — pas de « Préparation du parquet… ». */
+    if (state.source === 'uploaded' && traceVide(state.photoScene)) return 'idle';
+    if(!adapter.placementResolved)return 'calibrating';
+    const key = appliedKey();
+    if (state.applied.key === key) return 'rendered';
+    if (state.produitErreur && state.produitErreur.key === key) return 'error';
+    return 'applying';
+  }
+
+  /** Note (ou efface avec `null`) l'échec du dernier choix. */
+  function produitEchec(key, raison) {
+    state.produitErreur = key ? { key, raison: raison || 'inconnue' } : null;
+    if (key) journal('produit_echec', { raison: raison || 'inconnue' });
+  }
+
+  /* Les captures de démonstration ne sont qu'un REPLI quand le moteur est
+     indisponible. Elles viennent de l'ancien moteur du site, avec une autre
+     matière : mesuré le 12 octobre 2026 sur la chambre, Zeus y est pâle
+     (luminance moyenne du sol 187) quand le moteur le rend miel (136). Les
+     montrer comme « le parquet choisi » puis basculer sur le moteur faisait
+     changer la couleur sous les yeux — et c'était l'image « trop claire »
+     signalée. Elles sont aussi faites à 0° et à l'échelle 1 seulement. */
+  const statiqueExacte = () => state.orientationDeg === 0 && state.floorScale === 1
+    && adapter.mode !== 'live' && DEV && new URLSearchParams(location.search).get('renderer') === 'legacy';
+
   async function applyFloor() {
     const entry = room();
     if (photoSansScene()) {
+      if (state.garderRendu) return;
       $('clipA').classList.add('hidden');
       state.applied = { key: null, source: null };
       paintChrome();
       return;
     }
     const key = appliedKey();
+    if((adapter.scene!==entry.id||!adapter.placementResolved)&&!state.garderRendu){$('clipA').classList.add('hidden');$('after').width=0;state.applied={key:null,source:null};}
     if (state.applied.key === key && state.applied.source === 'live') { paintChrome(); return; }
+    if (state.produitErreur && state.produitErreur.key !== key) produitEchec(null);
 
-    /* 1. amorce immediate par la capture, si elle existe. */
+    /* 1. amorce immediate par la capture EXACTE, si elle existe. Sinon on
+       garde le rendu précédent de la MÊME pièce (le parquet d'avant reste
+       visible pendant que le nouveau se prépare) ; une autre pièce, elle,
+       vide la couche — son sol n'a rien à faire sur cette photo. */
     if (state.applied.key !== key) {
-      const drew = drawStatic('after', entry.id, state.productId);
+      const drew = adapter.placementResolved && adapter.scene===entry.id && statiqueExacte() && drawStatic('after', entry.id, state.productId);
       if (drew) state.applied = { key, source: 'static' };
-      else if (!renderUrl(entry.id, state.productId)) {
-        /* Aucun rendu pour cette scene : on VIDE la couche. Sans cela, le sol
-           de la scene precedente resterait affiche sur la nouvelle photo. */
-        $('after').width = 0;
-        $('after').height = 0;
-        state.applied = { key: null, source: null };
+      else {
+        /* Garder l'image d'avant n'a de sens que si une nouvelle arrive :
+           sans moteur, elle resterait affichée sous le nom du nouveau
+           produit — un parquet faux. */
+        const memePiece = adapter.mode === 'live' && state.applied.key
+          && state.applied.key.split('|')[0] === entry.id;
+        /* Une capture exacte en cours de chargement arrive d'elle-même
+           (`reapply` à son `onload`) : on ne vide pas en l'attendant. */
+        const captureAttendue = statiqueExacte() && renderUrl(entry.id, state.productId);
+        if (!memePiece && !captureAttendue && !state.garderRendu) {
+          $('after').width = 0;
+          $('after').height = 0;
+          state.applied = { key: null, source: null };
+        }
       }
-      $('clipA').classList.toggle('hidden', !$('after').width);
+      if (!state.garderRendu) $('clipA').classList.toggle('hidden', !$('after').width);
     }
     paintChrome();
 
     /* 2. puis le vrai moteur, s'il repond. */
     const caps = adapter.getCapabilities();
-    if (adapter.mode !== 'live' || !caps.pattern) return;
+    if (adapter.mode !== 'live' || !caps.pattern) {
+      /* Pas de moteur : la capture exacte est le rendu. Sans elle, rien ne
+         viendra — on le dit au lieu d'afficher « Application… » sans fin.
+         Pendant la connexion du moteur, on attend : `connecter` relance. */
+      if (state.applied.key !== key && adapter.connecte) produitEchec(key, 'moteur_indisponible');
+      paintChrome();
+      return;
+    }
     /* Une demande qui arrive pendant un rendu ne se perd pas : elle est
-       retenue, et rejouee des que le moteur est libre. La version precedente
-       l'ABANDONNAIT, et le rendu en cours se jetait lui-meme puisque sa clef
-       n'etait plus la bonne — trois clics rapides sur le sens de pose
-       laissaient donc la capture de repli a l'ecran, pour toujours. Un
-       controle visible sans effet visible : precisement ce qu'on refuse. */
-    if (state.applying) { state.pendingApply = true; return; }
+       retenue, et rejouee des que le moteur est libre. Le dernier choix
+       gagne. */
+    if (state.applying) { state.pendingApply = true; paintChrome(); return; }
     state.applying = true;
     state.pendingApply = false;
     const intent = state.intent;
+    const gen = (state.applyGen += 1);
+    const t0 = performance.now();
     paintChrome();
-    try {
+
+    /* Le délai de garde : il libère l'interface, pas le moteur. Si le moteur
+       finit plus tard, son résultat est accepté tant qu'il correspond encore
+       au dernier choix. */
+    clearTimeout(gardeApplication);
+    const garde = new Promise((resolve) => {
+      gardeApplication = setTimeout(() => resolve('delai'), APPLY_TIMEOUT_MS);
+    });
+
+    const travail = (async () => {
       /* La piece ouverte dans le moteur est un etat DU MOTEUR : c'est
-         l'adaptateur qui la connait, et la clef du cache s'en sert. En tenir
-         un second compte ici, c'est se donner deux verites a desynchroniser. */
-      if (adapter.scene !== entry.id) await adapter.openRoom(entry.id);
-      const canvas = await adapter.applyProfile({ ...product().renderProfile, scale: state.floorScale }, state.orientationDeg);
-      /* Deux gardes : la clef (c'est bien ce sol, dans cette piece) ET le
-         jeton (aucune autre intention n'est passee entre-temps). La clef
-         seule laisserait un aller-retour A -> B -> A afficher un rendu de A
-         commande avant B — juste, mais sans que le repli de B ait ete
-         remplace proprement. */
-      if (canvas && appliedKey() === key && state.intent === intent) {
-        beginFade();
-        if (paintLayer('after', canvas)) {
-          state.applied = { key, source: 'live' };
-          $('clipA').classList.remove('hidden');
-        }
+         l'adaptateur qui la connait, et la clef du cache s'en sert. */
+      if (adapter.scene !== entry.id) {
+        const ouverte = await adapter.openRoom(entry.id);
+        if (!ouverte) throw new Error('piece_non_ouverte');
       }
-    } catch { /* le moteur a flanche : la capture reste a l'ecran */ }
+      if(state.intent!==intent||appliedKey()!==key)return {stalePlacement:true};
+      if(!adapter.placementResolved){window.dispatchEvent(new CustomEvent('placement-required',{detail:{scene:entry.id}}));return {placementPending:true};}
+      if (adapter.geometryValidation?.status === 'failed') { $('clipA').classList.add('hidden'); throw new Error('geometry_failed'); }
+      return adapter.applyProfile({ ...product().renderProfile, scale: state.floorScale }, state.orientationDeg);
+    })();
+
+    /* Présente le résultat s'il correspond ENCORE au dernier choix. Deux
+       gardes : la clef (c'est bien ce sol, dans cette pièce) ET le jeton
+       (aucune autre intention n'est passée entre-temps). */
+    const presenter = (canvas) => {
+      if (!canvas || !adapter.placementResolved || appliedKey() !== key || state.intent !== intent) return false;
+      beginFade();
+      if (!paintLayer('after', canvas)) return false;
+      state.applied = { key, source: 'live' };
+      state.garderRendu = false;
+      if (compactViewport() && pendingSceneFocus === entry.id) { fitMobile(false); pendingSceneFocus = null; }
+      if (state.produitErreur && state.produitErreur.key === key) produitEchec(null);
+      $('clipA').classList.remove('hidden');
+      journal('produit_rendu', { ms: Math.round(performance.now() - t0) });
+      return true;
+    };
+    /* Un échec ne compte que pour le choix COURANT, et seulement si aucune
+       image exacte n'est déjà à l'écran. */
+    const echouer = (raison) => {
+      if (appliedKey() === key && state.intent === intent && state.applied.key !== key) produitEchec(key, raison);
+    };
+
+    let issue;
+    try {
+      issue = await Promise.race([travail, garde]);
+    } catch (e) {
+      issue = { erreur: (e && e.message) || 'moteur' };
+    }
+    clearTimeout(gardeApplication);
+
+    if (issue === 'delai') {
+      echouer('delai');
+      /* Le résultat tardif n'est pas perdu : s'il arrive et correspond
+         toujours au dernier choix, il remplace le message d'échec. */
+      travail.then((c) => {
+        if (state.applyGen === gen && presenter(c)) { paintChrome(); applyTransform(); }
+      }, () => {});
+    } else if(issue?.stalePlacement){
+      // A newer photo/product intent owns the pending step.
+    } else if(issue?.placementPending){
+      if(!state.garderRendu)$('clipA').classList.add('hidden');state.applied={key:null,source:null};
+    } else if (issue && issue.erreur) {
+      echouer(issue.erreur);
+    } else if (!presenter(issue) && !issue) {
+      /* `null` : le moteur a refusé (largeur, longueur) ou n'a rien peint. */
+      echouer(adapter.refus || 'rendu_absent');
+    }
     state.applying = false;
     paintChrome();
     applyTransform();
@@ -2688,10 +2968,18 @@
     if (state.pendingApply) { state.pendingApply = false; applyFloor(); }
   }
 
+  /** Réessayer après un échec : on oublie l'échec et on redemande. */
+  function relancerApplication() {
+    produitEchec(null);
+    state.intent += 1;
+    applyFloor();
+  }
+
   function reapply() { applyFloor(); applyCompareB(); }
 
   /** Prepare la version B de la comparaison, dans son VRAI etat. */
   async function applyCompareB() {
+    if(!adapter.placementResolved)return;
     if (!state.compare || photoSansScene()) {
       $('vpB').classList.add('hidden');
       state.appliedB = { key: null, source: null };
@@ -2700,7 +2988,7 @@
     const entry = room();
     const key = `${entry.id}|${state.compare.b}|${state.orientationDeg}|${state.floorScale}`;
     if (state.appliedB.key === key) return;
-    if (drawStatic('cmpB', entry.id, state.compare.b)) {
+    if (statiqueExacte() && drawStatic('cmpB', entry.id, state.compare.b)) {
       state.appliedB = { key, source: 'static' };
       $('vpB').classList.remove('hidden');
     }
@@ -2740,7 +3028,7 @@
   /** Tout ce qui entoure la pièce : découpage, cartes, capsules. */
   function paintChrome() {
     const uploaded = state.source === 'uploaded';
-    const hasRender = Boolean($('after').width) && !photoSansScene();
+    const hasRender = adapter.placementResolved && Boolean($('after').width) && !photoSansScene() && adapter.geometryValidation?.status !== 'failed';
 
     /* Avant/après et comparaison partagent le même séparateur : un seul
        geste, jamais deux contrôles concurrents. Le découpage est posé sur
@@ -2766,16 +3054,39 @@
     /* Sans rendu, la carte produit et les outils mentiraient : aucun parquet
        n'est posé, il n'y a donc rien à comparer ni à montrer « après ». Le
        viewport, lui, reste manipulable : on peut explorer sa photo. */
+    drawer.syncLayout?.();
+    document.body.dataset.productState = etatProduit();
+    state.phase = phaseProduit();
+    document.body.dataset.scenePhase = state.phase;
     document.body.classList.toggle('floor-rendered', hasRender);
-    $('card').classList.toggle('hidden', !hasRender);
+    /* Pendant la première application (ou après son échec), la carte reste
+       visible : c'est elle qui porte « Application… » ou « Impossible
+       d'appliquer ce parquet ». Sans elle, la photo restait nue plusieurs
+       secondes, sans un mot. */
+    const etatProd = etatApplication();
+    const carteVisible = hasRender || (Boolean(state.source) && !photoSansScene()
+      && (etatProd === 'applying' || etatProd === 'error'));
+    $('card').classList.toggle('hidden', !carteVisible);
+    $('card').dataset.etat = etatProd;
+    document.body.dataset.application = etatProd;
     $('tools').classList.toggle('hidden', !hasRender);
     /* Une photo importee sans scene n'a pas de parquet, donc pas de barre
        produit — mais elle a droit a une phrase qui explique pourquoi, et a
        l'acces au catalogue. Sur une piece de demonstration dont le rendu
        n'est pas encore arrive, non : il arrive, et la capture est deja a
        l'ecran. */
-    $('noscene').classList.toggle('hidden', !(uploaded && !hasRender));
-    paintNoscene(uploaded && !hasRender);
+    const placementAwaiting = Boolean(adapter.placementQuality) && !adapter.placementResolved;
+    const brouillon = uploaded && state.photoScene?.brouillon && state.photoScene.posee
+      && !state.photoScene.accepted && !state.photoScene.userAdjusted && !state.photoScene.manuelle;
+    const approximate = brouillon || (!adapter.placementResolved && uploaded && state.photoScene?.status === 'approximate_render'
+      && !state.photoScene.accepted && !state.photoScene.userAdjusted);
+    const refus = uploaded && refusVisible(state.photoScene);
+    /* V4 (RT-F2) : un tracé vierge sans aucun trait « Ajouter » ne pose rien.
+       La barre reste, avec [Réessayer] si l'analyse a échoué, et [Tracer]. */
+    const vide = uploaded && Boolean(state.photoScene?.posee) && traceVide(state.photoScene);
+    $('noscene').classList.toggle('approximate-result', Boolean((approximate || refus || vide) && hasRender));
+    $('noscene').classList.toggle('hidden', !refus && !vide && (placementAwaiting || !(uploaded && (!hasRender || approximate))));
+    paintNoscene(refus || vide || (!placementAwaiting && uploaded && (!hasRender || approximate)));
     if (typeof mesurerBarre === 'function') mesurerBarre();
     applyTransform();
 
@@ -2783,6 +3094,8 @@
     paintStatus();
     paintNav();
     paintDev(uploaded, hasRender);
+    window.__wallPaint?.sync();
+    window.__comparisonView?.sync();
   }
 
   /* La mention de developpement dit ce qui est REELLEMENT a l'ecran : le
@@ -2876,7 +3189,7 @@
   /* Sonde les vignettes une fois : sans elles, on montre un cadre au lieu
      d'un carré vide. */
   function probeImages() {
-    PREMIBEL_DEMO_PRODUCTS.forEach((p) => {
+    (window.PP_PREMIBEL_PRODUCTS || []).forEach((p) => {
       const im = new Image();
       im.onerror = () => {
         state.missingImg.add(p.catalogThumbnail);
@@ -2890,23 +3203,37 @@
      rouvrir le catalogue. */
   /* Carte du produit actif : photo, nom, motif et largeur réels, référence
      discrète, puis le lien vers la vraie fiche Premibel. */
+  /* La pastille d'application : seulement tant qu'aucune image du DERNIER
+     choix n'est à l'écran, ou pour dire que l'application a échoué. */
+  function pastilleApplication() {
+    const etat = etatApplication();
+    if (etat === 'applying') return '<span class="busy" data-etat="applying"><i></i>Préparation du parquet…</span>';
+    if (etat === 'error') {
+      if (adapter.geometryValidation?.status === 'failed') return '<span class="busy err">Perspective à vérifier <button type="button" data-open="floor">Corriger le sol</button></span>';
+      return '<span class="busy err" data-etat="error">Impossible d’appliquer ce parquet'
+        + ' <button type="button" data-open="retryApply">Réessayer</button></span>';
+    }
+    return '';
+  }
+
   function cardHtml(entry, side) {
     const on = state.favourites.has(entry.id);
     return `<span class="sw${swatchClass(entry)}" style="${swatchStyle(entry)}" ${previewAttrs(entry)}></span>
       <b>${entry.name}</b>
-      <span class="dim">${side === 'A' ? resumeConfig() : `${PATTERNS[entry.pattern]} · ${entry.widthMm} mm`}</span>
+      <span class="dim">${side === 'A' ? resumeConfig() : `${patternLabel(entry)} · ${entry.widthMm} mm`}</span>
       <span class="ref">${entry.source === 'inspiration' ? 'Inspiration' : `Réf. ${entry.ref}`}</span>
-      ${side === 'A' && state.applying ? '<span class="busy"><i></i>Application…</span>' : ''}
-      ${entry.productUrl ? `<a class="sheet" href="${entry.productUrl}" target="_blank"
-         rel="noopener noreferrer" data-sheet="${entry.ref}">VOIR LA FICHE PREMIBEL</a>` : ''}
+      ${side === 'A' ? pastilleApplication() : ''}
       <span class="row">
-        ${side === 'A' ? '<button type="button" data-open="cat">Choisir un parquet</button>' : ''}
+        ${entry.productUrl ? `<a class="sheet" href="${entry.productUrl}" target="_blank"
+         rel="noopener noreferrer" data-sheet="${entry.ref}">Fiche produit ↗</a>` : ''}
+        ${side === 'A' ? '<button type="button" data-open="cat" aria-label="Choisir un parquet"><span class="desktop-label">Choisir un parquet</span><span class="mobile-label">Parquets</span></button>' : ''}
         <button type="button" data-open="cus">Personnaliser</button>
-        ${side === 'A' && state.photoScene && state.photoScene.posee
-          ? `<button type="button" data-open="floor" aria-label="Ajuster la zone du sol"><svg width="15" height="15"
+        ${side === 'A' && state.compare ? '<button type="button" data-open="cmpB">Parquet B</button>' : ''}
+        ${side === 'A' && ((state.photoScene && state.photoScene.posee) || (state.source === 'demo' && adapter.geometryValidation && adapter.geometryValidation.status !== 'reliable'))
+          ? `<button type="button" data-open="floor" aria-label="Corriger le sol"><svg width="15" height="15"
               viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
               stroke-linejoin="round" aria-hidden="true"><path d="M14 4l6 6-9 9H5v-6z" /><path d="M12 6l6 6" /></svg><span
-              class="lbl">Ajuster le sol</span></button>` : ''}
+              class="lbl">Corriger le sol</span><span class="mobile-label">Corriger le sol</span></button>` : ''}
         <span class="sep"></span>
         <button class="fav" type="button" data-fav="${entry.id}" aria-pressed="${on}"
                 aria-label="Favori">${heart(on)}</button>
@@ -2960,7 +3287,9 @@
   }
 
   function paintStatus() {
-    const conf = ANALYSIS[state.analysis];
+    const geometry = adapter.geometryValidation;
+    const placementState=adapter.placementQuality?.state;
+    const conf = adapter.placementQuality?.resolvedBy === 'automatic-preview' ? {kind:'doubt',text:'Perspective estimée · ajustement facultatif'} : adapter.placementResolved && adapter.placementQuality?.resolvedBy ? {kind:'doubt',text:'Perspective validée · échelle estimée'} : placementState === 'PLACEMENT_MANUAL_REVIEW' ? {kind:'doubt',text:'Perspective à ajuster · rendu approximatif'} : placementState === 'PLACEMENT_APPROXIMATE' ? {kind:'doubt',text:'Perspective estimée · échelle supposée'} : geometry?.status === 'degraded' ? {kind:'doubt',text:'Sol détecté approximativement'} : geometry?.status === 'failed' ? {kind:'doubt',text:'Perspective à ajuster'} : ANALYSIS[state.analysis];
     const glyph = conf.kind === 'ok'
       ? '<path d="M20 6L9 17l-5-5" />'
       : '<path d="M12 8v5" /><path d="M12 16.4v.2" />';
@@ -2984,9 +3313,20 @@
          « approximativement » : elle dit ce qui est à l'écran. */
       const ps = state.photoScene;
       const corrige = ps && ps.posee && (ps.manuelle || ps.userAdjusted);
-      const texte = corrige ? (ps.manuelle ? 'Sol tracé à la main' : 'Sol ajusté')
+      const brouillonActif = ps && ps.brouillon && ps.posee && !ps.accepted && !ps.userAdjusted && !ps.manuelle;
+      /* A1b : rendu AUTO du moteur, non retouché — statut neutre, sans
+         « approximativement » (réservé aux cas réellement incertains). */
+      const autoPose = Boolean(moteurPlacement() && ps && ps.autoMoteur && ps.posee && !corrige && !ps.brouillon && !ps.manuelle
+        && ps.geometryValidation?.status !== 'failed');
+      /* V4 : sans moteur de placement V1, la pastille est EXACTEMENT celle de
+         base (neutralité flags OFF, RT-F2). Avec le moteur, l'ordre A10 corrigé
+         (A7) : « Perspective à ajuster » passe avant les libellés de tracé, et
+         « Proposition gardée » cède à « Sol ajusté » dès qu'une retouche est
+         appliquée. */
+      const texte = moteurPlacement() ? (brouillonActif ? 'Proposition à vérifier' : refusVisible(ps) ? 'Photo non prise en charge' : ps?.posee && traceVide(ps) ? 'Sol à tracer' : ps?.manuelle && ps.posee && !ps.userAdjusted && !ps.vierge ? 'Sol à tracer' : ps?.geometryValidation?.status === 'failed' ? 'Perspective à ajuster' : ps?.accepted && ps.posee && !ps.userAdjusted ? 'Proposition gardée' : corrige && ps.manuelle ? 'Sol tracé à la main' : autoPose ? 'Sol détecté' : ps?.geometryValidation?.status === 'degraded' ? 'Sol détecté approximativement' : corrige ? 'Sol ajusté' : (a.texte || 'Analyse de la pièce bientôt disponible'))
+        : ps?.geometryValidation?.status === 'failed' ? 'Perspective à ajuster' : ps?.geometryValidation?.status === 'degraded' ? 'Sol détecté approximativement' : corrige ? (ps.manuelle ? 'Sol tracé à la main' : 'Sol ajusté')
         : (a.texte || 'Analyse de la pièce bientôt disponible');
-      const ok = corrige || a.status === 'complete' || a.status === 'experimental_scene';
+      const ok = autoPose ? true : brouillonActif || refusVisible(ps) || (ps?.posee && traceVide(ps)) ? false : !ps?.geometryValidation || ps.geometryValidation.status === 'reliable' ? (corrige || a.status === 'complete' || a.status === 'experimental_scene') : false;
       const glyphe = ok
         ? '<path d="M20 6L9 17l-5-5" />'
         : '<path d="M12 8v5" /><path d="M12 16.4v.2" />';
@@ -3016,7 +3356,7 @@
        approchant (« presque en diagonale ») serait pire que le chiffre. */
     const o = ORIENTATIONS.find(([d]) => d === state.orientationDeg);
     const sens = o ? o[1].toLowerCase() : `${state.orientationDeg}°`;
-    return `${PATTERNS[product().pattern]} · ${product().widthMm} mm`
+    return `${patternLabel(product())} · ${product().widthMm} mm`
       + (adapter.getCapabilities().orientation ? ` · ${sens}` : '');
   }
   function paintNav() { /* la navigation permanente n'existe plus */ }
@@ -3034,56 +3374,121 @@
     });
   }
 
-  function paintRoomSheet() {
-    const cats = CATEGORIES.filter((c) => DEMO_ROOMS.some((r) => r.category === c));
-    $('roomCats').innerHTML = cats.map((c) => {
-      const n = DEMO_ROOMS.filter((r) => r.category === c).length;
-      return `<button type="button" data-cat="${c}" aria-pressed="${c === state.category}">
-        ${c} <span style="color:var(--ink-4);font-weight:400">${n}</span></button>`;
-    }).join('');
-
-    const list = DEMO_ROOMS.filter((r) => r.category === state.category);
-    $('roomCount').textContent = `(${DEMO_ROOMS.length} pièces)`;
-    $('roomGrid').innerHTML = list.map((r) => `
+  /* Une carte de scène, partagée par le tiroir et l'accueil. */
+  const carteScene = (r) => `
       <button class="rcard" type="button" data-room="${r.id}">
-        <span class="ph"><img alt="${r.label}" src="${originalUrl(r.id)}" />${
-          r.id === state.roomId ? `<span class="tick"><svg width="12" height="12" viewBox="0 0 24 24"
+        <span class="ph"><img alt="${r.label}" loading="lazy" src="${thumbUrl(r)}" />${
+          r.id === state.roomId && state.source === 'demo' ? `<span class="tick"><svg width="12" height="12" viewBox="0 0 24 24"
           fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"
           stroke-linejoin="round"><path d="M20 6L9 17l-5-5" /></svg></span>` : ''}</span>
         <span class="nm">${r.label}</span>
-        <span class="cat">${r.category}</span>
-      </button>`).join('');
+        <span class="cat">${[r.style, r.lighting].filter(Boolean).join(' · ')}</span>
+      </button>`;
+
+  /* Une carte de catégorie : sa couverture, son nom, son compte RÉEL. */
+  const carteCategorie = (c) => {
+    const couv = DEMO_ROOMS.find((r) => r.id === c.cover) || scenesCategorie(c.id)[0];
+    return `
+      <button class="rcard rcat" type="button" data-cat="${c.id}">
+        <span class="ph"><img alt="" loading="lazy" src="${thumbUrl(couv)}" /></span>
+        <span class="nm">${c.label} <span class="cnt">(${c.count})</span></span>
+        <span class="cat">${c.count} ${c.count > 1 ? 'pièces' : 'pièce'}</span>
+      </button>`;
+  };
+
+  /**
+   * Le tiroir « Choisir une pièce » : la liste des catégories à gauche, les
+   * scènes de la catégorie ouverte à droite. Sans catégorie ouverte, la
+   * grille montre les catégories elles-mêmes.
+   */
+  function paintRoomSheet() {
+    const actif = state.roomCategory;
+    $('roomCats').innerHTML = ROOM_CATEGORIES.map((c) => `<button type="button" data-cat="${c.id}" aria-pressed="${c.id === actif}">
+        ${c.label} <span style="color:var(--ink-4);font-weight:400">(${c.count})</span></button>`).join('');
+    $('roomCount').textContent = `(${DEMO_ROOMS.length} pièces)`;
+    const cat = ROOM_CATEGORIES.find((c) => c.id === actif);
+    $('roomGrid').innerHTML = cat
+      ? `<button type="button" class="room-back" data-cat-back>‹ Toutes les catégories</button>`
+        + `<h3 class="room-cat-title">${cat.label} (${cat.count})</h3>`
+        + scenesCategorie(cat.id).map(carteScene).join('')
+      : ROOM_CATEGORIES.map(carteCategorie).join('');
     markFallbacks($('roomGrid'));
   }
 
+  /* L'accueil : même navigation, catégories puis scènes. */
   function paintQuick() {
-    $('quickRooms').innerHTML = DEMO_ROOMS.slice(0, 3).map((r) => `
-      <button class="rcard" type="button" data-room="${r.id}">
-        <span class="ph"><img alt="${r.label}" src="${originalUrl(r.id)}" /></span>
-        <span class="nm">${r.label}</span>
-        <span class="cat">${r.category}</span>
-      </button>`).join('');
+    const cat = ROOM_CATEGORIES.find((c) => c.id === state.roomCategory);
+    const cats = $('homeCategories');
+    if (cats) {
+      cats.innerHTML = cat
+        ? `<button type="button" class="room-back" data-cat-back>‹ Toutes les catégories</button><b class="room-cat-title">${cat.label} (${cat.count})</b>`
+        : '';
+    }
+    if (!DEMO_ROOMS.length) {
+      $('quickRooms').innerHTML = '<p class="rooms-loading">Chargement des pièces…</p>';
+      return;
+    }
+    $('quickRooms').innerHTML = cat
+      ? scenesCategorie(cat.id).map(carteScene).join('')
+      : ROOM_CATEGORIES.map(carteCategorie).join('');
     markFallbacks($('quickRooms'));
   }
 
-  /** Changer de pièce CONSERVE le parquet : on juge le même bois ailleurs. */
+  /** Ouvre une catégorie (ou revient à la liste avec `null`) partout. */
+  function openRoomCategory(id) {
+    state.roomCategory = ROOM_CATEGORIES.some((c) => c.id === id) ? id : null;
+    paintQuick();
+    if (!$('roomSheet').classList.contains('hidden')) paintRoomSheet();
+    /* Les scènes maintenant à l'écran se préparent pendant qu'on les
+       regarde : l'ouverture qui suit est chaude. */
+    if (state.roomCategory) adapter.prechargerPieces(scenesCategorie(state.roomCategory).map((r) => r.id));
+  }
+
+  /** Conserver le produit seulement lorsque la nouvelle surface est compatible. */
   function openRoom(id) {
+    window.dispatchEvent(new Event('placement-source-change'));
+    if (!DEMO_ROOMS.some((r) => r.id === id)) return false;
+    adapter.invalidateRoom?.(id);
     state.intent += 1;
     state.source = 'demo';
     state.roomId = id;
+    const target = DEMO_ROOMS.find(r => r.id === id);
+    const surface = target.surfaceType || 'unknown';
+    const outdoor = surface === 'exterior_terrace';
+    state.filters.usage = outdoor ? 'terrasse' : 'interieur';
+    if (outdoor) state.filters.apercu = null;
+    const chosen = window.PPSurfaceProducts.defaultProduct(PREMIBEL_DEMO_PRODUCTS, product(), surface);
+    if (chosen && chosen.id !== state.productId) {
+      state.productId = chosen.id; state.orientationDeg = 0;
+      toast(outdoor ? 'Lames de terrasse compatibles sélectionnées' : 'Parquet intérieur compatible sélectionné');
+    }
+    paintCatalogue();
     releaseUpload();
-    state.category = room().category;
+    /* Nouvelle pièce : tout ce qui appartenait à l'ancienne repart à zéro —
+       comparaison, avant/après, choix B en cours, correction du sol, rendu
+       en attente. Le PRODUIT, lui, est gardé : on juge le même bois ailleurs. */
+    if (floorEdit.actif) floorEditStop(false);
+    state.compare = null;
+    state.picking = false;
+    state.ba = false;
+    state.split = 0.5;
+    state.pendingApply = false;
+    state.applied = { key: null, source: null };
+    state.appliedB = { key: null, source: null };
+    produitEchec(null);
     preload(id);
     closeAll();
     enter(true);
     setDemo('success', true);
-    toast(room().label);
+    journal('piece:selection');
+    if (DEV) toast(room().label);
   }
 
   function enter(refit) {
     $('entry').classList.add('hidden');
     $('stage').classList.remove('hidden');
     $('hSwap').classList.remove('hidden');
+    paintCatalogue();
     paint();
     /* Nouvelle scene : on recentre. Nouveau produit dans la MEME scene : on
        ne touche a rien, l'utilisateur reste ou il regardait. */
@@ -3125,6 +3530,8 @@
      fiabilité dans `window.__journal`. */
   const journalDev = [];
   function journal(evenement, champs = {}) {
+    if(typeof CustomEvent === 'function' && typeof window.dispatchEvent === 'function')
+      window.dispatchEvent(new CustomEvent('pp:journey',{detail:{name:evenement,productId:champs.productId||null,...(champs.origine?{origine:champs.origine}:{})}}));
     if (!DEV) return;
     const entree = { t: Math.round(performance.now()), evenement, generation: state.intent, etat: etatProduit(), ...champs };
     journalDev.push(entree);
@@ -3147,23 +3554,45 @@
        peut répondre, c'est une attente ; s'il ne le peut pas, c'est le repli
        statique, nommé comme tel. */
     if (state.source === 'demo') {
-      if (state.applied.source === 'live') return 'RENDER_READY';
+      if (state.applied.source === 'live' && state.applied.key === appliedKey()) return 'RENDER_READY';
       return state.applied.source === 'static' && adapter.mode !== 'live' ? 'RENDER_STATIC' : 'RENDER_PENDING';
     }
     if (!state.uploaded) return 'PHOTO_SELECTED';
     if (floorEdit && floorEdit.actif) return 'MANUAL_EDIT';
     const a = state.roomAnalysis;
     const ps = state.photoScene;
-    if (ps && ps.posee) return state.applied.source === 'live' ? 'RENDER_READY' : 'RENDER_PENDING';
+    if (ps && ps.posee) return state.applied.source === 'live' && state.applied.key === appliedKey() ? 'RENDER_READY' : 'RENDER_PENDING';
     if (a.status === 'preparing') return 'ANALYSIS_WAITING';
     if (a.status === 'uploading' || a.status === 'analyzing') return 'ANALYZING';
     if (ps && (ps.status === 'needs_manual_adjustment' || ps.status === 'invalid' || ps.status === 'no_floor')) return 'NEEDS_MANUAL_ADJUSTMENT';
     if (a.status === 'unavailable' || a.status === 'timeout') return 'ANALYSIS_UNAVAILABLE';
     if (a.status === 'error' || a.status === 'rejected') return 'ANALYSIS_ERROR';
-    if (ps && ps.status === 'auto_render') return 'RENDER_PENDING';
+    if (ps && ['auto_render', 'approximate_render'].includes(ps.status)) return 'RENDER_PENDING';
+    if (!ps && a.analysis?.experimental?.floor?.sceneStatus === 'approximate_render') return 'RENDER_PENDING';
     /* Analyse terminée sans scène (mode expérimental éteint) : la photo reste,
        la correction manuelle est offerte. */
     return 'NEEDS_MANUAL_ADJUSTMENT';
+  }
+
+  /** Current room lifecycle. Render completion always belongs to the current key. */
+  function phaseProduit() {
+    if (!state.source) return 'room_select';
+    if (floorEdit?.actif) return 'needs_manual';
+    const a = state.roomAnalysis;
+    if (state.source === 'uploaded') {
+      if (!state.uploaded) return 'photo_selected';
+      if (a.status === 'preparing') return 'model_loading';
+      if (a.status === 'uploading' || a.status === 'analyzing') return 'analyzing';
+      if (['error', 'rejected', 'unavailable', 'timeout'].includes(a.status)) return 'error';
+      if (['needs_manual_adjustment', 'invalid', 'no_floor'].includes(state.photoScene?.status)
+          && !state.photoScene?.posee) return 'needs_manual';
+      if (!state.photoScene) return 'photo_selected';
+    }
+    const render = etatApplication();
+    if (render === 'error') return 'error';
+    if (render === 'rendered') return 'render_ready';
+    if (state.applying || state.pendingApply) return 'rendering';
+    return state.source === 'demo' ? 'room_loading' : 'scene_ready';
   }
 
   /** Écrit l'état d'analyse et rafraîchit ce qui en dépend, sans plus. */
@@ -3188,6 +3617,7 @@
       return;
     }
     const t0 = performance.now();
+    adapter.prechaufferCourant(product().renderProfile);
     state.photoScene = null;
     poserAnalyse({
       status: 'uploading', generation: jeton, texte: 'Analyse de la pièce…',
@@ -3201,6 +3631,7 @@
        laisser croire que l'analyse est lente. La requête part quand même ; le
        service l'attend de son côté. */
     let sante = await client.health();
+    noterMoteur(sante);
     if (jeton !== state.photoGeneration || state.source !== 'uploaded') return;
     const attenteDepuis = performance.now();
     while (sante.ok && sante.experimentalFloor === 'loading') {
@@ -3212,6 +3643,7 @@
       await new Promise((resolve) => setTimeout(resolve, 1000));
       if (jeton !== state.photoGeneration || state.source !== 'uploaded') return;
       sante = await client.health();
+      noterMoteur(sante);
       if (jeton !== state.photoGeneration || state.source !== 'uploaded') return;
     }
     if (!sante.ok || sante.experimentalFloor === 'error') {
@@ -3257,7 +3689,28 @@
     const xp = window.__roomAnalysis.sceneExperimentale
       ? window.__roomAnalysis.sceneExperimentale(r.analysis) : null;
     journal('analyse:fin', { statut: resume.etat, scene: xp ? xp.status : null, confiance: xp ? xp.confidence : null, ms: totalMs });
-    if (xp && xp.scene) await poserScenePhoto(xp, jeton, r.analysis);
+    if (xp && xp.scene) {
+      const refinement = xp.provenance?.refinement;
+      if (refinement?.status === 'pending') {
+        /* Parquet TOUT DE SUITE (01/12/2026) : la passe rapide est posée immédiatement, en
+           brouillon « Proposition à vérifier » — jamais présentée comme fiable. La passe qualité
+           la remplace dès qu'elle arrive (décision finale, éventuellement AUTO). Avant, la photo
+           restait nue jusqu'à la fin de la passe qualité ; le serveur n'en traite qu'une à la
+           fois, et en enchaînant les photos l'attente dépassait 3 minutes (audit 01/12 : 8/72).
+           Si la passe qualité échoue ou tarde, la proposition reste à l'écran. */
+        await poserScenePhoto(xp, jeton, r.analysis, { provisoire: true });
+        if (state.photoScene && jeton === state.photoGeneration) { state.photoScene.qualityPassStatus = 'pending'; state.photoScene.provisoire = true; }
+        const ready = await suivreQualite(refinement.token, jeton, r.analysis);
+        if (!ready && jeton === state.photoGeneration && state.source === 'uploaded' && state.photoScene) {
+          state.photoScene.qualityPassStatus = 'failed';
+          if (!state.photoScene.posee) poserAnalyse({status:'error',texte:'La vérification qualité n’a pas abouti. Réessayez ou ajustez le sol.'});
+          paintChrome();
+        }
+      } else {
+        await poserScenePhoto(xp, jeton, r.analysis);
+        if(state.photoScene)state.photoScene.qualityPassStatus='not-requested';
+      }
+    }
     else if (xp) {
       /* Aucun sol : la photo reste, et la correction manuelle est offerte. */
       state.photoScene = { raw: null, status: 'no_floor', confidence: null, perspective: xp.perspective, posee: false, firstRenderMs: null };
@@ -3273,7 +3726,46 @@
      jamais l'analyse. C'est la regle de Roomvo, et c'est la seule qui rende
      le changement de parquet instantane.
      ===================================================================== */
-  async function poserScenePhoto(xp, jeton, analysis) {
+  async function suivreQualite(token, jeton, analysis) {
+    const client = analysisClient;
+    try {
+      const started = performance.now();
+      while (performance.now() - started < 120000) {
+        await new Promise(resolve => setTimeout(resolve, 350));
+        if (jeton !== state.photoGeneration || state.source !== 'uploaded') return;
+        const result = await client.refinement(token);
+        if (jeton !== state.photoGeneration || state.source !== 'uploaded') return;
+        if (result.status === 'pending') continue;
+        if (result.status !== 'ready') return;
+        /* La version affinée ne remplace jamais une correction ou un tracé de l'utilisateur. */
+        const psNow = state.photoScene;
+        if (psNow && (psNow.userAdjusted || psNow.manuelle || (floorEdit && floorEdit.actif))) return true;
+        const updated = {...analysis, experimental: result.experimental};
+        const final = window.__roomAnalysis.sceneExperimentale(updated);
+        if (!final) return;
+        const summary = window.__roomAnalysis.resumerAnalyse(updated);
+        poserAnalyse({analysis: updated,status:summary.etat,texte:summary.texte});
+        const first = state.photoScene?.firstRenderMs;
+        /* Remplacement sans trou : la proposition reste à l'écran jusqu'à ce que la version
+           affinée soit peinte (avant : parquet masqué plusieurs secondes, mesuré 04/12). */
+        state.garderRendu = state.photoScene?.posee && $('clipA') && !$('clipA').classList.contains('hidden');
+        try { await poserScenePhoto(final, jeton, updated); }
+        finally {
+          if (state.garderRendu) { state.garderRendu = false; if (state.applied.source !== 'live') { $('clipA').classList.add('hidden'); paintChrome(); } }
+        }
+        if (state.photoScene) {
+          if (Number.isFinite(first)) state.photoScene.firstRenderMs = first;
+          state.photoScene.qualityUpdateMs = Math.round(performance.now() - started);
+          state.photoScene.qualityPassStatus = 'complete';
+        }
+        journal('scene:quality-pass', {ms: Math.round(performance.now() - started)});
+        return true;
+      }
+    } catch { /* A failed pending quality pass must not reveal the coarse render. */ }
+    finally { void client.discardRefinement(token); }
+  }
+
+  async function poserScenePhoto(xp, jeton, analysis, { provisoire = false } = {}) {
     if (jeton !== state.photoGeneration || state.source !== 'uploaded' || !state.uploaded) return;
     const timings = (analysis && analysis.timings) || {};
     state.photoScene = {
@@ -3281,10 +3773,62 @@
       perspective: xp.perspective, rug: xp.rug, provenance: xp.provenance,
       posee: false, sceneBuildMs: timings.segmentation_ms || null, firstRenderMs: null,
     };
+    /* P1 : la décision effectivement retenue par le gate de placement (Python)
+       pilote l'UI. Sans moteur de placement (flag OFF), aucun champ : rien ne
+       change. MANUAL_RECOMMENDED : la proposition s'affiche comme BROUILLON,
+       avec « Ajuster le sol ». UNSUPPORTED : aucun parquet automatique. */
+    const fp = xp.scene && xp.scene.floorPlacement;
+    if (fp) marquerMoteur();
+    const decisionPose = fp ? (fp.selectedPath || fp.status || null) : null;
+    state.photoScene.decisionPose = decisionPose;
+    if (decisionPose === 'UNSUPPORTED' && xp.scene) {
+      /* Extérieur (terrasse, balcon) : le moteur ne garantit rien dehors, mais le sol est détecté.
+         Décision produit (01/12/2026) : on POSE quand même, toujours en brouillon « Proposition à
+         vérifier » avec un message qui dit que c'est un extérieur — jamais comme un rendu fiable. */
+      state.photoScene.status = 'approximate_render';
+      state.photoScene.brouillon = true;
+      state.photoScene.exterieur = true;
+      journal('scene:exterieur-proposition', { decision: decisionPose });
+    } else if (decisionPose === 'UNSUPPORTED') {
+      /* A5 : quel que soit le statut renvoyé par l'API — sinon une réponse
+         UNSUPPORTED + needs_manual_adjustment retombait sur la barre
+         « Sol détecté approximativement » et son [Poser quand même]. */
+      if (['auto_render', 'approximate_render'].includes(xp.status)) state.photoScene.status = 'needs_manual_adjustment';
+      state.photoScene.nonPrisEnCharge = true;
+      journal('scene:non-prise-en-charge', { decision: decisionPose });
+    } else if (decisionPose === 'MANUAL_RECOMMENDED') {
+      state.photoScene.brouillon = true;
+    } else if ((provisoire || xp.provenance?.smallFloorProposal) && xp.scene) {
+      /* Passe rapide en attendant la passe qualité, ou sol réel mais très peu visible
+         (Small Floor Proposal V1) : toujours une proposition, jamais AUTO. */
+      if (['needs_manual_adjustment', 'auto_render'].includes(state.photoScene.status)) state.photoScene.status = 'approximate_render';
+      state.photoScene.brouillon = true;
+    } else if (['CURRENT_AUTO', 'NEW_AUTO', 'PROJECTIVE_ONLY'].includes(decisionPose) && xp.scene) {
+      /* A1b : le moteur PRÉSENTE cette scène en AUTO (décision finale, après
+         le veto masque qui démote déjà en MANUAL_RECOMMENDED). L'ancien seuil
+         de confiance legacy (`needs_manual_adjustment`, minConfidence de
+         floor_scene) ne la rétrograde plus en brouillon côté interface. */
+      state.photoScene.autoMoteur = true;
+      if (state.photoScene.status === 'needs_manual_adjustment') state.photoScene.status = 'auto_render';
+    }
+    /* UI 04 : avec le moteur de placement V1, une scène sous le seuil n'est
+       plus cachée derrière une photo nue (« aucun parquet n'apparaît ») : la
+       meilleure proposition se pose en BROUILLON « Proposition à vérifier »,
+       à garder ou corriger. Jamais pour une photo refusée (UNSUPPORTED). */
+    if (moteurPlacement() && !state.photoScene.nonPrisEnCharge && xp.scene
+        && state.photoScene.status === 'needs_manual_adjustment') {
+      state.photoScene.status = 'approximate_render';
+      state.photoScene.brouillon = true;
+      state.photoScene.sousSeuil = true;
+    }
     /* Sous le seuil, la scene est une PROPOSITION : la photo reste nue, la
        barre dit que le sol est approximatif et propose d'ajuster. Rien ne se
        pose sans un geste. */
-    if (xp.status !== 'auto_render') { paintChrome(); return; }
+    if (!['auto_render', 'approximate_render'].includes(state.photoScene.status)) {
+      state.applied = {key: null, source: null};
+      state.appliedB = {key: null, source: null};
+      paintChrome(); return;
+    }
     await appliquerScenePhoto(jeton);
   }
 
@@ -3295,7 +3839,9 @@
     const t0 = performance.now();
     const ok = await adapter.openPhotoScene(ps.raw, state.uploaded.url);
     if (jeton !== state.photoGeneration || state.source !== 'uploaded') return false;
-    if (!ok) {
+    const validation = adapter.geometryValidation;
+    ps.geometryValidation = validation;
+    if (!ok || validation?.status === 'failed') {
       /* Le moteur a refusé la scène (données invalides) : RIEN ne se pose, et
          la photo passe en correction manuelle avec un message qui le dit. */
       ps.status = 'invalid';
@@ -3305,6 +3851,7 @@
       paintChrome();
       return false;
     }
+    if (validation?.status === 'degraded') ps.status = 'approximate_render';
     ps.posee = true;
     journal('scene:posee', { statut: ps.status });
     /* Les captures retenues decrivent d'autres etats : on repart de zero. */
@@ -3312,21 +3859,86 @@
     state.applied = { key: null, source: null };
     state.appliedB = { key: null, source: null };
     await applyFloor();
+    if (!REDUCED) $('after').animate?.([{opacity:0},{opacity:1}], {duration:180,easing:'ease-out'});
     if (ps.firstRenderMs === null) ps.firstRenderMs = Math.round(performance.now() - t0);
     journal('rendu:premier', { source: state.applied.source, ms: ps.firstRenderMs });
     paintChrome();
+    /* A1 (D25) : la fiche produit vient d'apparaître en bas — le sol ne doit
+       pas rester dessous (sans effet si l'utilisateur a déplacé la vue). */
+    if (!viewportUserMoved) cadrageAuto(false);
     return true;
   }
 
+  /** V3 : « Photo non prise en charge » reste affiché tant que rien n'est posé
+      OU que seul un tracé vierge sans aucun trait validé est ouvert. */
+  function refusVisible(ps) {
+    return Boolean(ps && ps.nonPrisEnCharge && (!ps.posee || traceVide(ps)));
+  }
+  /** A10 : un tracé vierge reste VIDE tant qu'aucun trait « Ajouter » n'a été
+      validé. Un trait « Retirer » ou un retour arrière sur un tracé vide ne
+      pose rien : la pastille ne doit pas parler d'un sol « détecté ». */
+  function traceVide(ps) {
+    return Boolean(ps && ps.vierge && !ps.traceAjoute);
+  }
+  /** V4 (RT-F2) : le moteur de placement V1 tourne-t-il ? Appris de `/health`
+      (`placementEngine: "v1"`) ou d'une réponse portant un `floorPlacement`,
+      et gardé pour la session : une analyse qui échoue ensuite ne l'efface
+      pas. Sans cette preuve, la page se comporte EXACTEMENT comme la base. */
+  function moteurPlacement() {
+    return Boolean(state.moteurPlacement);
+  }
+  function marquerMoteur() {
+    if (state.moteurPlacement) return;
+    state.moteurPlacement = true;
+    document.body.classList.add('pp-placement-v1');
+    /* P0-3 (UI 04) : la consigne du pinceau et des libellés explicites —
+       seulement avec le moteur V1, pour que la page reste identique sans lui. */
+    const outils = $('floorTools');
+    if (outils && !outils.querySelector('#floorHint')) {
+      const consigne = document.createElement('p');
+      consigne.id = 'floorHint';
+      consigne.textContent = 'En bleu : là où sera le parquet. Peignez les zones où il manque. Pour l’enlever d’un tapis ou d’un meuble, choisissez « Retirer du parquet ».';
+      outils.prepend(consigne);
+      const ajouter = outils.querySelector('[data-brush="add"]');
+      const retirer = outils.querySelector('[data-brush="remove"]');
+      if (ajouter) ajouter.textContent = 'Ajouter du parquet';
+      if (retirer) retirer.textContent = 'Retirer du parquet';
+    }
+  }
+  function noterMoteur(sante) {
+    if (sante && sante.placementEngine === 'v1') marquerMoteur();
+  }
+  /** V4 (RT-F1, A7-A10 n°3) : la pile des traits validés de la scène, dans
+      l'ordre de la pile du moteur. Un retour arrière dépile ; « modifié »
+      se juge sur la pile NETTE, pas sur un booléen qui ne redescend jamais. */
+  let traitSeq = 0;
+  function pileTraits() {
+    const ps = state.photoScene;
+    if (!ps) return [];
+    if (!ps.traits) ps.traits = [];
+    return ps.traits;
+  }
+  function signatureTraits() {
+    return pileTraits().map((t) => t.id).join(',');
+  }
+  function majTraceAjoute() {
+    const ps = state.photoScene;
+    if (ps) ps.traceAjoute = pileTraits().some((t) => t.mode === 'add') || undefined;
+  }
+
   /** Scène manuelle : un plan par défaut, la zone à tracer au pinceau. */
-  async function ouvrirSceneManuelle(jeton) {
+  async function ouvrirSceneManuelle(jeton, { vierge = false } = {}) {
     if (!state.uploaded) return false;
-    const ok = await adapter.openManualPhotoScene(state.uploaded.url, state.uploaded.w, state.uploaded.h);
+    const ok = await adapter.openManualPhotoScene(state.uploaded.url, state.uploaded.w, state.uploaded.h, { vierge });
     if (!ok || jeton !== state.photoGeneration || state.source !== 'uploaded') return false;
     const avant = state.photoScene;
     state.photoScene = {
-      raw: null, manuelle: true, status: 'manual', confidence: null,
+      raw: null, manuelle: true, status: 'manual', confidence: null, geometryValidation: adapter.geometryValidation,
       perspective: avant ? avant.perspective : {}, posee: true, firstRenderMs: null,
+      vierge: vierge || undefined,
+      /* V3 : une photo refusée par le gate le reste tant que l'utilisateur
+         n'a rien tracé — le tracé vierge ne la rend pas « prise en charge ». */
+      nonPrisEnCharge: (vierge && avant && avant.nonPrisEnCharge) || undefined,
     };
     adapter.forget();
     state.applied = { key: null, source: null };
@@ -3364,15 +3976,42 @@
       texte = 'Le moteur d’analyse se charge. Votre photo reste disponible : déplacez-vous, zoomez, choisissez un parquet.';
     } else if (etat === 'ANALYZING') {
       titre = 'Analyse de la pièce…';
-      texte = 'Le sol sera détecté dans quelques secondes.';
-    } else if (ps && ps.raw && ps.status === 'needs_manual_adjustment') {
-      titre = 'Sol détecté approximativement';
-      texte = 'Le contour ou la perspective du sol est incertain. Vérifiez la zone, puis le sens et la taille des lames dans Personnaliser.';
-      actions = '<button type="button" data-open="floor" class="primary">Ajuster le sol</button>'
-        + '<button type="button" data-open="poser">Poser quand même</button>';
-    } else if (ps && ps.status === 'invalid') {
+      texte = 'Votre photo reste visible pendant la détection du sol.';
+    } else if (refusVisible(ps)) {
+      titre = 'Photo non prise en charge';
+      texte = 'Cette photo ne semble pas être une pièce intérieure : aucun parquet n’est posé automatiquement. Vous pouvez dessiner le sol vous-même.';
+      actions = '<button type="button" data-open="floor" class="primary">Dessiner le sol</button>';
+    } else if (ps && ps.posee && traceVide(ps)) {
+      /* V4 (RT-F2) : tracé vierge refermé sans trait — jamais la photo nue
+         sans un mot. [Réessayer] seulement si l'analyse a échoué (et n'a pas
+         été refusée), comme la barre d'échec. */
+      const echec = ['error', 'timeout', 'unavailable'].includes(a.status);
       titre = 'Sol à tracer';
-      texte = 'La zone proposée par l’analyse n’est pas exploitable. Tracez le sol au pinceau.';
+      texte = echec ? (a.texte || 'L’analyse a échoué. Réessayez, ou tracez le sol au pinceau.')
+        : 'Aucun sol n’est tracé. Tracez-le au pinceau pour poser le parquet.';
+      actions = (echec ? reessayer : '') + tracer;
+    } else if (ps && ps.brouillon && ps.posee && !ps.accepted && !ps.userAdjusted) {
+      /* P0-1 (UI 04) : texte neutre, valable quelle que soit l'erreur — les
+         erreurs mesurées sont surtout des MANQUES de sol, parfois un tapis ou
+         un meuble recouvert. [Corriger] ouvre le pinceau en « Ajouter ». */
+      titre = 'Proposition à vérifier';
+      texte = ps.exterieur
+        ? 'Extérieur détecté : parquet posé pour vous donner une idée. Vérifiez qu’il couvre tout le sol.'
+        : 'Vérifiez le parquet : il doit couvrir tout le sol, sans passer sur un tapis ou un meuble.';
+      actions = '<button type="button" data-open="garder" class="primary">C’est bon</button>'
+        + '<button type="button" data-open="floor">Corriger le sol</button>';
+    } else if (ps && ps.raw && ['needs_manual_adjustment', 'approximate_render'].includes(ps.status)) {
+      const dejaPose = ps.status === 'approximate_render' && ps.posee;
+      titre = dejaPose ? 'Rendu approximatif' : 'Sol détecté approximativement';
+      texte = dejaPose ? 'Échelle estimée. Vous pouvez ajuster le sol.'
+        : 'Vérifiez la zone du sol. Vous pouvez ajouter ou retirer une zone.';
+      const checks = ps.provenance?.decision?.checks || {};
+      const safe = Object.keys(checks).length > 0 && !Object.values(checks).some(Boolean);
+      actions = '<button type="button" data-open="floor" class="primary">Corriger le sol</button>'
+        + (!dejaPose && safe ? '<button type="button" data-open="poser">Poser quand même</button>' : '');
+    } else if (ps && ps.status === 'invalid') {
+      titre = 'Ajustez la zone du sol';
+      texte = 'Ajoutez les zones de sol à recouvrir et retirez celles à conserver.';
       actions = tracer;
     } else if (ps && ps.status === 'no_floor') {
       titre = 'Sol non détecté';
@@ -3383,7 +4022,7 @@
       texte = a.texte || 'L’analyse a échoué.';
       actions = (a.status === 'rejected' ? '' : reessayer) + tracer;
     } else if (a.status === 'partial' || a.status === 'complete') {
-      titre = 'Sol à tracer';
+      titre = 'Ajustez la zone du sol';
       texte = 'La détection automatique du sol n’est pas active. Tracez le sol au pinceau pour poser le parquet.';
       actions = tracer;
     }
@@ -3399,6 +4038,26 @@
     $('noscene').appendChild(row);
   }
 
+  /* Rendu net sur petite photo (04/12/2026) : le moteur calcule le parquet à la taille de la photo.
+     Une image web de 740 px était étirée ×3 à l'écran : lames floues. Une photo plus petite que
+     PHOTO_RENDU_MIN est agrandie (lissage haute qualité, en local) AVANT d'entrer dans le moteur : le
+     parquet — une texture synthétique — est alors calculé avec 2 à 3× plus de pixels et reste net.
+     L'analyse Python reçoit toujours le fichier d'origine ; la scène est en fractions de l'image. */
+  const PHOTO_RENDU_MIN = 1600;
+  async function agrandirPhoto(img) {
+    const w = img.naturalWidth, h = img.naturalHeight, long = Math.max(w, h);
+    if (!long || long >= PHOTO_RENDU_MIN || (DEV && new URLSearchParams(location.search).get('agrandir') === '0')) return null;
+    const k = Math.min(3, PHOTO_RENDU_MIN / long), W = Math.round(w * k), H = Math.round(h * k);
+    let src = img;
+    try { src = await createImageBitmap(img, { resizeWidth: W, resizeHeight: H, resizeQuality: 'high' }); } catch { /* repli : drawImage lissé */ }
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, W, H);
+    if (src !== img && src.close) src.close();
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    return blob ? { url: URL.createObjectURL(blob), w: W, h: H, k: +k.toFixed(3) } : null;
+  }
+
   /* La photo de l'utilisateur : lue en local, jamais envoyée, jamais écrite. */
   function loadUpload(file) {
     if (!file) return;
@@ -3407,6 +4066,7 @@
       toast('Formats acceptés : JPEG, PNG, WebP');
       return;
     }
+    window.dispatchEvent(new Event('placement-source-change'));
     releaseUpload();
     const url = URL.createObjectURL(file);
     /* Deux imports rapproches : la premiere lecture peut aboutir APRES la
@@ -3414,10 +4074,18 @@
        son URL est liberee au lieu de fuir. */
     state.intent += 1;
     const intent = state.photoGeneration;
+    journal('photo:choisie');
     const probe = new Image();
-    probe.onload = () => {
+    probe.onload = async () => {
       if (state.photoGeneration !== intent) { URL.revokeObjectURL(url); return; }
-      state.uploaded = { url, name: file.name, w: probe.naturalWidth, h: probe.naturalHeight, file };
+      const grand = await agrandirPhoto(probe).catch(() => null);
+      if (state.photoGeneration !== intent) { URL.revokeObjectURL(url); if (grand) URL.revokeObjectURL(grand.url); return; }
+      if (grand) URL.revokeObjectURL(url);
+      const vue = grand || { url, w: probe.naturalWidth, h: probe.naturalHeight, k: 1 };
+      state.uploaded = { url: vue.url, name: file.name, w: vue.w, h: vue.h, file, agrandie: vue.k,
+        origine: [probe.naturalWidth, probe.naturalHeight] };
+      journal('photo:rendu', { origine: probe.naturalWidth + 'x' + probe.naturalHeight, rendu: vue.w + 'x' + vue.h });
+      window.__sessionRooms?.remember(file, vue.url);
       state.source = 'uploaded';
       /* Les captures retenues appartiennent aux scenes de demonstration :
          elles n'ont plus rien a dire d'une photo importee. */
@@ -3425,7 +4093,7 @@
       state.compare = null;
       state.ba = false;
       closeAll();
-      toast('Molette pour zoomer, glisser pour déplacer');
+      toast(window.innerWidth <= 700 ? 'Pincez pour zoomer, glissez pour déplacer' : 'Molette pour zoomer, glisser pour déplacer');
       /* Le temps que la personne a REELLEMENT attendu avant de voir sa
          photo : du choix du fichier a l'affichage. C'est le seul delai qui
          la concerne, et il ne depend pas de Python. */
@@ -3450,7 +4118,7 @@
   function releaseUpload() {
     state.photoGeneration += 1;
     state.floorScale = 1;
-    if (state.uploaded && state.uploaded.url) URL.revokeObjectURL(state.uploaded.url);
+    if (state.uploaded && state.uploaded.url && !window.__sessionRooms?.owns(state.uploaded.url)) URL.revokeObjectURL(state.uploaded.url);
     state.uploaded = null;
     state.photoScene = null;
     floorEditStop(false);
@@ -3471,16 +4139,34 @@
     const mood = f.mood && MOODS.find((m) => m.id === f.mood);
     const query = state.catalogSearch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     return PREMIBEL_DEMO_PRODUCTS.filter((p) =>
-      (state.catalogCollection === 'all' || p.source === state.catalogCollection)
+      (!window.__retailerUX || window.__retailerUX.allowed(p.id))
+      && (state.catalogCollection === 'all' || p.source === state.catalogCollection)
       && (!query || `${p.name} ${PATTERNS[p.pattern]} ${TONES[p.tone]} ${p.ref}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(query))
       && (!f.pattern || p.pattern === f.pattern)
       && (!f.tone || p.tone === f.tone)
       && (!f.widthMm || p.widthMm === f.widthMm)
+      && (f.widthMinMm == null || p.widthMm >= f.widthMinMm)
+      && (f.widthMaxMm == null || p.widthMm <= f.widthMaxMm)
+      && (!f.finish || p.finish === f.finish)
+      && (!f.collection || p.collection === f.collection)
+      && (!f.species || p.species === f.species)
+      && (!f.usage || (window.PPSurfaceProducts.compatibility(p) === 'both' || window.PPSurfaceProducts.compatibility(p) === (f.usage === 'terrasse' ? 'exterior' : 'interior')))
+      && (!f.type || p.type === f.type)
+      && (!f.apercu || p.renderable !== false)
       && (!mood || mood.refs.includes(p.ref)));
   }
 
+  let catalogueSignature = null;
   function paintCatalogue() {
+    const signature = JSON.stringify([state.filters, state.catalogSearch, state.catalogCollection,
+      state.catalogueView, [...state.favourites].sort(),
+      PREMIBEL_DEMO_PRODUCTS.map((p) => [p.id, p.materialFidelity, p.renderable])]);
+    if (signature === catalogueSignature) { marquerSelection(); return; }
+    catalogueSignature = signature;
+    const focusedFilter = document.activeElement?.dataset;
+    const focusKey = focusedFilter?.f, focusValue = focusedFilter?.v;
     const f = state.filters;
+    $('fApercu').checked = Boolean(f.apercu);
     $('fPattern').innerHTML = presentPatterns().map((k) =>
       `<button class="chip" type="button" data-f="pattern" data-v="${k}"
         aria-pressed="${f.pattern === k}">${PATTERNS[k]}</button>`).join('');
@@ -3497,19 +4183,85 @@
           aria-pressed="${f.mood === m.id}">${m.label} · ${m.refs.length}</button>`).join('')}</div>`;
 
     const favoris = state.catalogueView === 'favourites';
-    const list = favoris ? PREMIBEL_DEMO_PRODUCTS.filter((p) => state.favourites.has(p.id)) : visible();
-    if (favoris && !list.length) { state.catalogueView = 'all'; paintCatalogue(); return; }
-    $('catCount').textContent = favoris ? `(${list.length} en favoris)` : `(${list.length})`;
+    /* Ce qu'on peut essayer d'abord, puis les références sans aperçu, puis
+       les inspirations : un visiteur ne doit pas tomber d'emblée sur des
+       cartes qui ne mènent à rien. Tri stable : l'ordre du catalogue tient
+       à l'intérieur de chaque groupe. */
+    const rang = (p) => (p.kind === 'inspiration' ? 2 : p.renderable === false ? 1 : 0);
+    const list = (favoris ? visible().filter((p) => state.favourites.has(p.id)) : visible())
+      .map((p, i) => [p, i]).sort((a, b) => rang(a[0]) - rang(b[0]) || a[1] - b[1]).map(([p]) => p);
+    if (favoris && !PREMIBEL_DEMO_PRODUCTS.some((p) => state.favourites.has(p.id))) { state.catalogueView = 'all'; paintCatalogue(); return; }
+    $('catCount').textContent = favoris ? `(${list.length} en favoris)` : comptesListe(list);
     $('prods').innerHTML = list.length ? list.map((p) => {
       const on = state.favourites.has(p.id);
       return `<button class="pd" type="button" data-id="${p.id}" aria-pressed="${p.id === state.productId}">
-        <span class="tex${swatchClass(p)}" style="${swatchStyle(p)}" ${previewAttrs(p)}></span>
+        <span class="tex${swatchClass(p)}" style="${p.thumbnail ? '' : swatchStyle(p)}" ${previewAttrs(p)}>${p.thumbnail ? `<img src="${p.thumbnail}" alt="" loading="lazy" decoding="async">` : ''}</span>
         <span class="hh" data-fav="${p.id}" role="button" aria-pressed="${on}"
               aria-label="Favori">${heart(on, 13)}</span>
         <span class="nm">${p.name}</span>
-        <span class="ref">${PATTERNS[p.pattern]} · ${p.widthMm} mm — ${p.source === 'inspiration' ? 'Inspiration' : `Réf. ${p.ref}`}</span>
+        <span class="ref">${patternLabel(p)} · ${p.widthMm ? p.widthMm + ' mm' : 'Largeur non renseignée'} — ${p.source === 'inspiration' ? 'Inspiration' : `Réf. ${p.ref}`}</span>
+        ${p.materialFidelity === 'exact' ? '<span class="pd-badge exact" title="Matière construite sur la photo du produit">Exact</span>'
+          : p.renderable === false ? '<span class="pd-badge bientot" title="Aperçu 3D bientôt disponible">Bientôt</span>' : ''}
       </button>`;
     }).join('') : '<p class="empty">Aucune référence du catalogue ne correspond à ces filtres.</p>';
+    observerCartes();
+    window.__catalogBrowser?.sync();
+    if (focusKey) document.querySelector(`[data-f="${focusKey}"][data-v="${focusValue}"]`)?.focus({ preventScroll: true });
+  }
+
+  /* « 394 références · 34 inspirations » plutôt qu'un total qui laisserait
+     croire à 428 produits. */
+  function comptesListe(list) {
+    const ref = list.filter((p) => p.kind === 'product').length;
+    const insp = list.length - ref;
+    return `(${ref} référence${ref > 1 ? 's' : ''}${insp ? ` · ${insp} inspiration${insp > 1 ? 's' : ''}` : ''})`;
+  }
+
+  /* Les cartes visibles du catalogue : leurs matières se préparent en
+     temps mort, pour que le clic trouve la tuile déjà faite. */
+  const cartesVisibles = new Set();
+  let observateurCartes = null;
+  let minuteurVisibles = 0;
+  function observerCartes() {
+    if (typeof IntersectionObserver !== 'function') return;
+    if (!observateurCartes) {
+      observateurCartes = new IntersectionObserver((entrees) => {
+        entrees.forEach((e) => {
+          const id = e.target.dataset.id;
+          if (e.isIntersecting) cartesVisibles.add(id); else cartesVisibles.delete(id);
+        });
+        clearTimeout(minuteurVisibles);
+        minuteurVisibles = setTimeout(prechargerVisibles, 450);
+      }, { rootMargin: '120px 0px' });
+    }
+    observateurCartes.disconnect();
+    cartesVisibles.clear();
+    $('prods').querySelectorAll('.pd[data-id]').forEach((b) => observateurCartes.observe(b));
+  }
+  /* `?dev=1&prefetch=0` : pas de préchargement, pour mesurer une matière
+     réellement froide. DEV seulement (une mesure `?perf=1` exige aussi dev=1). */
+  const PRECHARGEMENT = (() => {
+    try { return !(DEV && new URLSearchParams(window.location.search).get('prefetch') === '0'); }
+    catch { return true; }
+  })();
+  function prechargerVisibles() {
+    if (!PRECHARGEMENT) return;
+    const profils = PREMIBEL_DEMO_PRODUCTS
+      .filter((p) => cartesVisibles.has(p.id) && p.renderable !== false && p.renderProfile && p.id !== state.productId)
+      .map((p) => p.renderProfile);
+    adapter.prechargerMatieres(profils.slice(0, 4));
+  }
+
+  /** Met à jour la carte sélectionnée du catalogue sans le reconstruire. */
+  function marquerSelection() {
+    const grille = $('prods');
+    if (!grille || typeof grille.querySelectorAll !== 'function') return;
+    const cartes = grille.querySelectorAll('.pd[data-id]');
+    if (!cartes.length) return;
+    cartes.forEach((b) => {
+      const oui = b.dataset.id === state.productId;
+      if ((b.getAttribute('aria-pressed') === 'true') !== oui) b.setAttribute('aria-pressed', String(oui));
+    });
   }
 
   function toggleFilter(kind, value) {
@@ -3540,16 +4292,27 @@
     }).join('');
     $('patternNote').textContent = 'Changer de motif change de référence.';
 
-    $('widths').innerHTML = presentWidths().map((mm) => {
-      const t = findMatchingProduct({ widthMm: mm });
-      return `<button class="chip" type="button" data-variant="${t ? t.id : ''}"
-        aria-pressed="${mm === entry.widthMm}">${mm} mm</button>`;
-    }).join('');
-    const others = presentWidths().filter((mm) => mm !== entry.widthMm);
-    $('widthNote').textContent = others.length
-      ? `${entry.name} n'existe qu'en ${entry.widthMm} mm ; les autres largeurs `
-        + `du catalogue sont ${others.join(', ')} mm.`
-      : '';
+    // Width choices are other renderable products of the SAME laying pattern.
+    // Accessories and square panels remain in the catalogue, not in plank controls.
+    const widthGroups = [
+      {label:'Étroites', hint:'Jusqu’à 120 mm', min:0, max:120},
+      {label:'Moyennes', hint:'121 à 180 mm', min:120, max:180},
+      {label:'Larges', hint:'Plus de 180 mm', min:180, max:Infinity},
+    ];
+    const compatible = PREMIBEL_DEMO_PRODUCTS.filter(p => p.renderable !== false
+      && p.renderProfile && p.pattern === entry.pattern && p.widthMm > 0);
+    $('widths').innerHTML = `<span class="width-current">Largeur du parquet choisi : <strong>${entry.widthMm} mm</strong></span>`
+      + widthGroups.map(group => {
+        const options = compatible.filter(p => p.widthMm > group.min && p.widthMm <= group.max);
+        if (!options.length) return '';
+        const chosen = entry.widthMm > group.min && entry.widthMm <= group.max;
+        const target = chosen ? entry : options.slice().sort((a,b) =>
+          Math.abs(a.widthMm-entry.widthMm)-Math.abs(b.widthMm-entry.widthMm)
+          || Number(b.tone===entry.tone)-Number(a.tone===entry.tone))[0];
+        return `<button class="chip width-choice" type="button" data-variant="${target.id}"
+          aria-pressed="${chosen}"><strong>${group.label}</strong><span>${group.hint}</span></button>`;
+      }).join('');
+    $('widthNote').textContent = 'Changer de largeur sélectionne un autre parquet du même motif.';
 
     $('tones').innerHTML = presentTones().map((k) => {
       const t = findMatchingProduct({ tone: k });
@@ -3577,10 +4340,8 @@
     }
 
     /* Et ce qui n'est pas reglable est dit, sans bouton pour faire semblant. */
-    $('bakedNote').textContent = `${entry.source === 'inspiration' ? 'Aspect de l’inspiration' : 'Aspect relevé sur la fiche'} : ${entry.aspect}, `
-      + `finition ${FINISHES[entry.finish].toLowerCase()}. Le moteur ne les règle pas : `
-      + 'ils appartiennent à la famille de texture. Il n\'y a donc pas de curseur '
-      + 'ici — un réglage sans effet vaut moins que son absence.';
+    /* Pour les options absentes : un réglage sans effet vaut moins que son absence. */
+    $('bakedNote').textContent = `Finition ${(FINISHES[entry.finish] || "non renseignée").toLowerCase()} · ${entry.aspect}. Vérifiez la teinte et le toucher sur un échantillon.`;
   }
 
   /* =====================================================================
@@ -3688,6 +4449,7 @@
     if (d === state.orientationDeg) return;
     state.intent += 1;
     state.orientationDeg = d;
+    journal('orientation:change');
     /* Le sol doit vraiment tourner : on invalide ce qui est dessiné. */
     state.applied = { key: null, source: null };
     state.appliedB = { key: null, source: null };
@@ -3748,7 +4510,11 @@
      ===================================================================== */
   function select(id, silent) {
     const entry = product(id);
-    if (!entry) return;
+    if (!entry || (window.__retailerUX && !window.__retailerUX.allowed(id))) return;
+    if (entry.renderable === false) { ouvrirFicheLegere(entry); return; }
+    if (window.PPSurfaceProducts.status(entry, room().surfaceType) === 'incompatible') {
+      toast('Ce produit ne convient pas à cette surface'); return;
+    }
     if (state.picking) {
       /* Comparer une reference a elle-meme n'a aucun sens : les deux cotes
          seraient identiques et l'utilisateur croirait le separateur casse. */
@@ -3758,7 +4524,9 @@
       }
       state.intent += 1;
       state.compare = { b: id };
+      journal('comparaison:ouverte');
       state.picking = false;
+      $('catCount').textContent = comptesListe(visible());
       state.split = 0.5;
       closeAll();
       paint();
@@ -3767,14 +4535,64 @@
     }
     state.intent += 1;
     state.productId = id;
+    journal('produit:selection');
+    if (!silent && window.innerWidth < 1024 && drawer.isOpen && ['catalog', 'favorites'].includes(drawer.mode)) closeAll();
     paint();
-    paintCatalogue();
+    /* Seule la carte sélectionnée change : reconstruire les 428 cartes à
+       chaque clic coûtait 180 ms de script plus ~280 ms de mise en page
+       forcée (mesuré le 12 octobre 2026) — un produit déjà rendu mettait
+       ainsi 350 à 450 ms à s'afficher, pour 0 ms de moteur. */
+    marquerSelection();
     paintCustom();
-    if (!silent) toast(`${entry.name} · ${PATTERNS[entry.pattern]}`);
+    if (!silent && DEV) toast(`${entry.name} · ${patternLabel(entry)}`);
+    if (!silent) choixSansSol();
+  }
+
+  /** UI 04 : un clic sur un parquet ne reste JAMAIS sans effet sur une photo
+      importée. Avec le moteur V1 : une proposition non posée s'affiche en
+      brouillon ; sinon un message dit pourquoi rien n'est posé et quoi faire.
+      Sans moteur V1 : comportement de base (rien). */
+  function choixSansSol() {
+    if (!moteurPlacement() || state.source !== 'uploaded' || !photoSansScene()) return;
+    const ps = state.photoScene;
+    const etat = etatProduit();
+    if (etat === 'ANALYSIS_WAITING' || etat === 'ANALYZING') { toast('Ce parquet s’affichera dès la fin de l’analyse'); return; }
+    if (refusVisible(ps)) { toast('Photo non prise en charge : dessinez le sol pour voir ce parquet'); return; }
+    if (ps && ps.raw && !ps.nonPrisEnCharge && !['invalid', 'no_floor'].includes(ps.status)) {
+      ps.brouillon = true;
+      if (ps.status === 'needs_manual_adjustment') { ps.status = 'approximate_render'; ps.sousSeuil = true; }
+      void appliquerScenePhoto(state.photoGeneration);
+      return;
+    }
+    toast('Aucun sol à couvrir : tracez le sol pour voir ce parquet');
+  }
+
+  /**
+   * Fiche légère d'une référence sans aperçu : on ne pose JAMAIS une matière
+   * inventée. Le nom, la vignette, et le lien vers la vraie fiche.
+   */
+  function ouvrirFicheLegere(entry) {
+    let f = $('ficheLegere');
+    if (!f) {
+      f = document.createElement('div');
+      f.id = 'ficheLegere';
+      f.setAttribute('role', 'dialog');
+      f.setAttribute('aria-label', 'Aperçu bientôt disponible');
+      document.body.appendChild(f);
+      f.addEventListener('click', (e) => { if (e.target.closest('[data-fermer]')) f.hidden = true; });
+    }
+    const vignette = entry.thumbnail || entry.catalogThumbnail;
+    f.innerHTML = `${vignette ? `<img src="${vignette}" alt="" />` : ''}
+      <div><b>${entry.name}</b><span>Aperçu 3D bientôt disponible</span>
+      <p>Cette référence n’a pas encore de matière fidèle : nous ne la posons pas avec une matière inventée.</p>
+      <div class="fl-actions">${entry.productUrl ? `<a data-sheet="${entry.ref}" href="${entry.productUrl}" target="_blank" rel="noopener noreferrer">Voir la fiche produit</a>` : ''}
+      <button type="button" data-fermer>Fermer</button></div></div>`;
+    f.hidden = false;
   }
 
   function stepProduct(dir, side) {
-    const list = visible().length ? visible() : PREMIBEL_DEMO_PRODUCTS;
+    const available = visible().filter(p => p.renderable !== false);
+    const list = available.length ? available : PREMIBEL_DEMO_PRODUCTS.filter(p => p.renderable !== false);
     const current = side === 'B' && state.compare ? state.compare.b : state.productId;
     const i = list.findIndex((p) => p.id === current);
     const next = list[(i + dir + list.length) % list.length];
@@ -3806,6 +4624,7 @@
     if (state.favourites.has(id)) state.favourites.delete(id);
     else state.favourites.add(id);
     ecrireFavoris(state.favourites);
+    journal(state.favourites.has(id)?'favori:ajout':'favori:retrait',{productId:id});
     paintFavCount();
     paint();
     paintCatalogue();
@@ -3825,6 +4644,7 @@
      carte produit. */
   const drawer = PPDrawer.createDrawer({
     root: document.body,
+    isRoomActive: () => Boolean(state.source),
     panes: { rooms: $('roomSheet'), catalog: $('catSheet'), customize: $('cusSheet') },
     /* Personnaliser s'ouvre en hauteur « compacte » : on règle le sens de pose
        en regardant le sol. Les autres modes gardent la hauteur moyenne. */
@@ -3851,7 +4671,7 @@
     const sceneKey = state.source === 'uploaded' && state.uploaded ? state.uploaded.url : state.roomId;
     if (drawer.isOpen) {
       if (!panelView) panelView = { sceneKey, vp: { ...state.vp } };
-      fitAll(false);
+      if (mobile) fitMobile(false); else fitAll(false);
     } else {
       if (panelView && panelView.sceneKey === sceneKey) Object.assign(state.vp, panelView.vp);
       panelView = null;
@@ -3865,7 +4685,7 @@
   function annulerChoixB() {
     if (!state.picking) return;
     state.picking = false;
-    $('catCount').textContent = `(${visible().length})`;
+    $('catCount').textContent = comptesListe(visible());
   }
 
   function closeAll() {
@@ -3907,14 +4727,19 @@
     if (f) loadUpload(f);
   });
 
-  $('roomCats').onclick = (e) => {
-    const b = e.target.closest('[data-cat]');
-    if (!b) return;
-    state.category = b.dataset.cat;
-    paintRoomSheet();
-  };
+  /* Survoler une scène la fait passer en tête du préchargement. */
   ['roomGrid', 'quickRooms'].forEach((id) => {
+    $(id).addEventListener('pointerenter', (e) => {
+      const b = e.target && e.target.closest && e.target.closest('[data-room]');
+      if (b) adapter.prechargerPieces([b.dataset.room], { devant: true });
+    }, true);
+  });
+  ['roomCats', 'roomGrid', 'quickRooms', 'homeCategories'].forEach((id) => {
     $(id).onclick = (e) => {
+      e.stopPropagation();
+      if (e.target.closest('[data-cat-back]')) { openRoomCategory(null); return; }
+      const c = e.target.closest('[data-cat]');
+      if (c) { openRoomCategory(c.dataset.cat); return; }
       const b = e.target.closest('[data-room]');
       if (b) openRoom(b.dataset.room);
     };
@@ -3927,7 +4752,7 @@
     };
   });
   $('clearFilters').onclick = () => {
-    state.filters = { pattern: null, tone: null, widthMm: null, mood: null };
+    state.filters = { pattern: null, tone: null, widthMm: null, mood: null, apercu: true };
     state.catalogSearch = ''; state.catalogCollection = 'all';
     $('catSearch').value = ''; $('catCollection').value = 'all';
     paintCatalogue();
@@ -3942,7 +4767,7 @@
     /* Le choix de B ferme lui-meme le catalogue quand il aboutit ; s'il est
        refuse (meme reference), le catalogue reste ouvert pour en choisir une
        autre. Un choix de A ferme toujours. */
-    if (!wasPicking) closeAll();
+    if (!wasPicking && !drawer.catalogPinned) closeAll();
   };
 
   /* La barre « photo sans parquet » partage ce gestionnaire. Elle n'en avait
@@ -3957,8 +4782,21 @@
       if (open) {
         if (open.dataset.open === 'cat') openCat();
         else if (open.dataset.open === 'floor') floorEditStart();
-        else if (open.dataset.open === 'poser') appliquerScenePhoto(state.photoGeneration);
+        else if (open.dataset.open === 'poser') {
+          const checks = state.photoScene?.provenance?.decision?.checks;
+          const unsafe = state.photoScene?.nonPrisEnCharge || !checks || !Object.keys(checks).length || Object.values(checks).some(Boolean);
+          if (!unsafe) {
+            state.photoScene.accepted = true;
+            if (state.photoScene.posee) paintChrome();
+            else appliquerScenePhoto(state.photoGeneration);
+          }
+          else floorEditStart();
+        }
+        else if (open.dataset.open === 'garder') {
+          if (state.photoScene) { state.photoScene.accepted = true; journal('scene:brouillon-garde', { origine: 'proposal' }); paintChrome(); }
+        }
         else if (open.dataset.open === 'retry') relancerAnalyse();
+        else if (open.dataset.open === 'retryApply') relancerApplication();
         else if (open.dataset.open === 'cus') openCus();
         else if (open.dataset.open === 'cmpB') pickB();
         else startCompare();
@@ -4026,6 +4864,7 @@
   }
   $('catSearch').addEventListener('input', () => { state.catalogSearch = $('catSearch').value; paintCatalogue(); });
   $('catCollection').addEventListener('change', () => { state.catalogCollection = $('catCollection').value; paintCatalogue(); });
+  $('fApercu').addEventListener('change', () => { state.filters.apercu = $('fApercu').checked || null; paintCatalogue(); });
   $('floorScale').addEventListener('input', () => { $('floorScaleValue').textContent = `${$('floorScale').value} %`; });
   $('floorScale').addEventListener('change', () => { state.floorScale = Number($('floorScale').value) / 100; state.intent += 1; paint(); });
   $('cmpBtn').onclick = startCompare;
@@ -4129,7 +4968,26 @@
        et c'est le poste le plus cher du premier rendu. La lancer ici, c'est
        la mettre en parallele du decodage de la photo et de l'installation de
        la scene au lieu de l'enchainer derriere. */
+    /* Matières exactes : seulement celles dont le moteur a chargé l'atlas. */
+    const exactes = adapter.matieresExactes;
+    /* Premier parquet montré : une référence en rendu EXACT si le moteur en a
+       une et que le visiteur n'a encore rien choisi. Sa tuile se fabrique en
+       ~0,7 s, contre 5 à 8 s pour le point de Hongrie procédural qui ouvrait
+       la page — et ce calcul se disputait la machine avec l'éclairage de la
+       première pièce (mesuré le 13 octobre 2026). */
+    const benchmarkInitial = DEV ? new URLSearchParams(window.location.search).get('initialProduct') : null;
+    const benchmarkProduct = benchmarkInitial && PREMIBEL_DEMO_PRODUCTS.find(p => p.id === benchmarkInitial && p.renderable !== false);
+    const parDefaut = benchmarkProduct ? benchmarkProduct.id : 'BTRPF39009';
+    if (!state.source && state.intent === 0 && (benchmarkProduct || exactes.some((m) => m.product === parDefaut))) state.productId = parDefaut;
+    if (appliquerMatieresExactes(exactes)) {
+      paintCatalogue();
+      const resume = $('catalogSummary');
+      if (resume) resume.textContent = resumeCatalogue();
+      if (state.source) paint();
+    }
     adapter.prechaufferCourant(product().renderProfile);
+    /* Material Assets V1 : si l'index arrive après le premier rendu, le profil est réappliqué (même hash = aucun travail). */
+    if (window.__materialAssets) window.__materialAssets.ready.then(() => { if (state.source) paint(); });
     if (DEV) toast(`Moteur : ${mode}`);
   });
 
@@ -4149,28 +5007,52 @@
      precision. Celui qui veut voir toute la photo a « Ajuster » dans la barre
      de zoom, avant comme pendant la correction.
      ===================================================================== */
-  const floorEdit = { actif: false, mode: 'add', trait: false, geste: false, snap: null, taille: 30 };
+  const floorEdit = { actif: false, mode: 'add', trait: false, geste: false, snap: null, taille: 30, modifie: false };
 
   function floorEditStart() {
     const ps = state.photoScene;
-    if (!state.uploaded) return;
+    if (!state.uploaded && state.source !== 'demo') return;
     if (!adapter.pinceau.disponible()) { toast('Correction indisponible sur ce moteur'); return; }
     closeAll();
     // Manual correction supersedes a pending automatic analysis.
     state.photoGeneration += 1;
     if (analysisClient) analysisClient.cancel();
     const jeton = state.photoGeneration;
+    /* A10 : d'où part la correction — pour l'intégrateur (embed.js) et la
+       mesure locale du mode assisté. Lu AVANT que la scène ne change. */
+    const origine = !moteurPlacement() ? undefined : !ps ? 'unknown' : refusVisible(ps) ? 'unsupported'
+      : ps.brouillon && ps.posee && !ps.accepted && !ps.userAdjusted ? 'proposal'
+      : ps.status === 'no_floor' ? 'no_floor' : ps.posee ? 'rendered' : ps.raw ? 'needs_adjustment' : 'unavailable';
     const lancer = async () => {
       /* Trois départs possibles : la scène est déjà posée ; une scène est
          proposée (on la pose) ; il n'y a rien d'exploitable (on part d'une
          scène manuelle). Le troisième est le filet de sécurité : TOUTE photo
          affichée peut recevoir un parquet. */
-      let ok = Boolean(ps && ps.posee);
-      if (!ok && ps && ps.raw && ps.status !== 'invalid') ok = await appliquerScenePhoto(jeton);
-      if (!ok) ok = await ouvrirSceneManuelle(jeton);
+      let ok = Boolean(ps && ps.posee) || (state.source === 'demo' && adapter.scene === room()?.id);
+      /* A5 : une scène refusée par le gate (UNSUPPORTED) ne se pose JAMAIS,
+         même via « Tracer le sol » : on part d'un tracé vierge. */
+      if (!ok && ps && ps.raw && ps.status !== 'invalid' && !ps.nonPrisEnCharge) ok = await appliquerScenePhoto(jeton);
+      /* V3 (N1) : tant qu'aucune décision n'est connue (analyse en cours,
+         annulée par ce geste, ou échouée), on ne sait pas si la photo est
+         prise en charge : tracé vierge, jamais le plan par défaut. Le plan
+         par défaut reste réservé aux scènes dont on SAIT qu'il n'y a pas de
+         sol exploitable (no_floor, scène refusée par le moteur). */
+      /* V4 (RT-F2 + réserve NO_FLOOR) : UNE règle. Avec le moteur de
+         placement V1, toute scène manuelle part d'un tracé VIERGE (échec
+         d'analyse, NO_FLOOR, scène invalide, UNSUPPORTED) : le gate peut
+         refuser la photo, on ne pose rien que l'utilisateur n'ait tracé.
+         Sans moteur V1 (flags OFF), le plan par défaut de la base. */
+      if (!ok) ok = await ouvrirSceneManuelle(jeton, { vierge: moteurPlacement() || Boolean(ps && ps.nonPrisEnCharge) });
       if (!ok || jeton !== state.photoGeneration) { if (jeton === state.photoGeneration) toast("Impossible d'ouvrir la scène"); return; }
-      journal('correction:debut');
+      journal('correction:debut', { origine });
       floorEdit.actif = true;
+      floorEdit.modifie = false;
+      floorEdit.depart = signatureTraits();
+      /* P0-1 (UI 04) : le pinceau s'ouvre TOUJOURS en « Ajouter du parquet ».
+         Mesuré (matrice A1, DIAGNOSTIC-SET-V1) : les propositions fausses sont
+         surtout des MANQUES de sol (3 sur 4), pas des excès. */
+      if (moteurPlacement()) floorEditMode('add');
+      document.getElementById('toast').classList.remove('on');
       document.body.classList.add('floor-editing');
       $('vpEdit').classList.remove('hidden');
       $('floorTools').classList.remove('hidden');
@@ -4180,6 +5062,9 @@
       floorEditSize();
       floorEditRefresh();
       paintChrome();
+      /* A1 (D25) : la barre du pinceau est plus haute que la fiche produit ;
+         le bas du sol (là où l'on peint) reste au-dessus d'elle. */
+      if (!viewportUserMoved) cadrageAuto(false);
     };
     lancer();
   }
@@ -4193,14 +5078,39 @@
     $('vpEdit').classList.add('hidden');
     $('floorTools').classList.add('hidden');
     /* Le cadrage n'a pas change en entrant : il ne change pas en sortant. */
-    if (appliquer) {
+    /* A5 : « Terminé » ou Échap sans aucun trait ni retour arrière n'est PAS
+       une correction : le brouillon reste, rien n'est marqué « ajusté ». */
+    /* V4 (RT-F1) : « modifié » = la pile NETTE des traits a changé depuis
+       l'ouverture (trait + retour arrière + Échap = rien). Sans moteur V1,
+       comportement de base : Terminé/Échap appliquent toujours. */
+    const v1 = moteurPlacement();
+    const modifie = v1 ? signatureTraits() !== floorEdit.depart : true;
+    floorEdit.modifie = false;
+    if (v1 && appliquer && !modifie) journal('correction:sans-modification');
+    if (v1 && appliquer && modifie) journal('correction:appliquee', { origine: state.photoScene?.manuelle ? 'manual' : 'adjusted' });
+    if (appliquer && modifie) {
       if (state.photoScene) state.photoScene.userAdjusted = true;
       /* La correction a change le masque : les captures retenues sont
          fausses, et le rendu doit etre refait avec le nouveau sol. */
-      adapter.forget();
-      state.applied = { key: null, source: null };
-      state.appliedB = { key: null, source: null };
-      applyFloor();
+      const relancer = () => {
+        adapter.forget();
+        state.applied = { key: null, source: null };
+        state.appliedB = { key: null, source: null };
+        applyFloor();
+      };
+      if (v1) {
+        /* Le rendu attend que l'éclairage du nouveau sol soit reconstruit.
+           Sans cela, une image SANS parquet s'affichait ~0,3 à 1 s après
+           « Terminé » (mesuré le 24/11 et le 01/12) ; l'image d'avant reste
+           visible jusque-là. */
+        const generation = state.photoGeneration;
+        adapter.pinceau.commitAndWait().catch(() => false).finally(() => {
+          if (generation === state.photoGeneration) { relancer(); paintChrome(); }
+        });
+      } else {
+        adapter.pinceau.commit();
+        relancer();
+      }
     }
     paintChrome();
   }
@@ -4230,9 +5140,11 @@
 
   /** Point du doigt → coordonnees normalisees de la scene. */
   function floorEditPoint(e) {
-    const r = $('floorEdit').getBoundingClientRect();
-    if (!r.width || !r.height) return null;
-    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+    const view = window.__viewTransform;
+    if (!view) return null;
+    const stage = stageBox();
+    const point = view.toImage({x:e.clientX-stage.left,y:e.clientY-stage.top});
+    return {x:point.x/view.imageWidth,y:point.y/view.imageHeight};
   }
 
   /** Rayon de brosse : en pixels de MASQUE, depuis la taille a l'ecran. */
@@ -4303,18 +5215,28 @@
     if (!floorEdit.trait) return;
     e.stopPropagation();
     floorEdit.trait = false;
-    adapter.pinceau.end();
+    if (adapter.pinceau.end()) {
+      floorEdit.modifie = true;
+      traitSeq += 1;
+      pileTraits().push({ id: traitSeq, mode: floorEdit.mode });
+      majTraceAjoute();
+      if (moteurPlacement()) journal('correction:trait', { origine: floorEdit.mode });
+    }
     /* Apercu immediat : la teinte suit le trait, le parquet suivra « Terminé »
        — un rendu complet par trait ferait attendre a chaque geste. */
     floorEditRefresh();
   };
   $('floorEdit').addEventListener('pointerup', floorEditUp);
   $('floorEdit').addEventListener('pointercancel', floorEditUp);
+  function floorEditMode(mode) {
+    floorEdit.mode = mode === 'remove' ? 'remove' : 'add';
+    $('floorTools').querySelectorAll('[data-brush]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.brush === floorEdit.mode)));
+  }
   $('floorTools').addEventListener('click', (e) => {
     const b = e.target.closest('[data-brush]');
     if (b) {
-      floorEdit.mode = b.dataset.brush;
-      $('floorTools').querySelectorAll('[data-brush]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      if (b.dataset.brush !== floorEdit.mode && moteurPlacement()) journal('correction:mode', { origine: b.dataset.brush });
+      floorEditMode(b.dataset.brush);
       return;
     }
     const s = e.target.closest('[data-size]');
@@ -4323,7 +5245,11 @@
       $('floorTools').querySelectorAll('[data-size]').forEach((x) => x.setAttribute('aria-pressed', String(x === s)));
       return;
     }
-    if (e.target.closest('#floorUndo')) { adapter.pinceau.undo(); floorEditRefresh(); return; }
+    if (e.target.closest('#floorUndo')) {
+      if (adapter.pinceau.undo()) { floorEdit.modifie = true; pileTraits().pop(); majTraceAjoute(); }
+      if (moteurPlacement()) journal('correction:retour');
+      floorEditRefresh(); return;
+    }
     if (e.target.closest('#floorDone')) floorEditStop(true);
   });
   document.addEventListener('keydown', (e) => {
@@ -4336,18 +5262,22 @@
     state, DEV, DEMO_ROOMS, DEMO_RENDERINGS, CATEGORIES, RENDERED_ROOMS,
     PREMIBEL_DEMO_PRODUCTS, MOODS, PATTERNS, TONES, FINISHES,
     RENDERS, PREMIBEL, PHOTOS,
-    room, product, renderUrl, originalUrl, preload, probeImages,
+    enter, room, product, renderUrl, originalUrl, preload, probeImages,
     findMatchingProduct, findVariant: findMatchingProduct, presentPatterns, presentTones, presentWidths, startCompare,
     adapter, paintLayer, applyFloor, applyCompareB, appliedKey, paintChrome,
+    etatApplication, relancerApplication, APPLY_TIMEOUT_MS, compteCatalogue, resumeCatalogue, prechargerVisibles,
+    appliquerMatieresExactes, ouvrirFicheLegere,
     photoSansScene, poserScenePhoto, appliquerScenePhoto, floorEditStart, floorEditStop, floorEdit,
-    etatProduit, relancerAnalyse, ouvrirSceneManuelle,
+    etatProduit, phaseProduit, relancerAnalyse, ouvrirSceneManuelle,
+    clearAnalysisCache: () => analysisClient?.clearCache?.(),
     getRenderStateKey: (profile, deg) => adapter.getRenderStateKey(profile, deg),
     ORIENTATIONS, ORIENT_PRESETS, normDeg, paintDial, setOrientation,
     ENGINE_URL, CAPABILITIES_NONE,
-    ZOOM_MIN, ZOOM_MAX, sceneSize, fitScale, containScale, zContain, zoomFloor, fitAll,
-    cssScale, clamp, applyTransform,
+    ZOOM_MIN, ZOOM_MAX, zoomCeiling, sceneSize, fitScale, containScale, zContain, zoomFloor, fitAll,
+    cssScale, clamp, applyTransform, retainCalibrationView:()=>{pendingSceneFocus=null;},
     setVp, fitToView, zoomAt, setImmersive, onWheel, onDown, onMove, onUp, onDouble,
     paint, paintCard, paintCatalogue, paintCustom, paintRoomSheet, paintQuick,
+    setRoomLibrary, openRoomCategory, scenesCategorie, ROOM_CATEGORIES,
     openRoom, loadUpload, releaseUpload, select, stepProduct, toggleFav,
     drawer, regleReserveTiroir,
     toggleFilter, visible, setDemo, closeAll, openRooms, openCat, openCus,
