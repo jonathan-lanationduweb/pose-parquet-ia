@@ -22,6 +22,7 @@ dependencies = [
   "numpy>=1.26",
   "opencv-python-headless>=4.10",  # headless : pas de dépendance GUI/X11
   "pillow>=10.4",
+  "cryptography>=44",  # photos conservées avec consentement : chiffrement Fernet
 ]
 
 [project.optional-dependencies]

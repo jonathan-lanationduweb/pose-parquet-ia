@@ -770,7 +770,7 @@
          barre de quatre commandes. Pas de polygone, pas d'outil de dataset :
          ajouter au sol, retirer du sol, annuler, terminer. -->
     <div class="vp hidden" data-vp id="vpEdit"><canvas id="floorEdit" aria-label="Zone du sol : ajoutez ou retirez au pinceau"></canvas></div>
-    <div id="floorTools" class="hidden" role="toolbar" aria-label="Ajuster le sol">
+    <div id="floorTools" class="hidden" role="toolbar" aria-label="Corriger le sol">
       <button type="button" data-brush="add" aria-pressed="true">Ajouter</button>
       <button type="button" data-brush="remove" aria-pressed="false">Retirer</button>
       <span class="size" role="group" aria-label="Taille de la brosse">
@@ -1000,6 +1000,11 @@
      batterie de controle de juger l'interface sans WebGL. -->
 <script type="module">
   import { createLocalRenderer } from '../web/product/local-renderer.js';
+  import { loadMaterialAssetsIndex, resolveMaterialAsset } from '../web/scene/material-assets.js';
+  /* Material Assets V1 : index des assets matière réels, chargé une fois (pont vers le script classique). */
+  window.__materialAssets = { index: null, resolve: resolveMaterialAsset,
+    ready: loadMaterialAssetsIndex(new URL('../web/data/material-assets-v1/runtime.json', import.meta.url).href)
+      .then((index) => { window.__materialAssets.index = index; return index; }) };
   import { createRoomAnalysisClient, apiBase, resumerAnalyse, sceneExperimentale, RAISONS }
     from '../web/product/room-analysis-client.js';
   import { installMaterialPreviews } from '../web/product/material-previews.js';
@@ -1026,12 +1031,18 @@
   window.addEventListener('load', () => installProductHome(() => window.__concept));
   import { installRetailerUX } from '../web/integration/embed.js';
   window.addEventListener('load', () => installRetailerUX(window.__concept));
+  import { installKeepPhoto } from '../web/product/keep-photo.js';
+  window.addEventListener('load', () => installKeepPhoto(window.__concept));
   // Wall UI and module are deliberately absent from the floor-only build.
   import { installVisit } from '../web/product/visit-mode.js';
   window.addEventListener('load', () => installVisit(() => window.__concept));
 
   window.addEventListener('load', () => import('../web/product/render-quality.js').then(m=>m.installRenderQuality(()=>window.__concept)));
   window.addEventListener('load', () => import('../web/product/placement-controls.js').then(m=>m.installPlacementControls(()=>window.__concept)));
+  /* A10 : mesure LOCALE du mode assisté (aucun envoi réseau). C5 (UI 04) :
+     seulement en DEV (`?dev=1` sur un hôte loopback) — jamais de
+     `window.__ppAssisted` en production. */
+  if (window.__concept?.DEV) import('../web/product/assisted-metric.js').then(m=>m.installAssistedMetric(()=>window.__concept)).catch(()=>{});
   window.addEventListener('load', () => { if(window.__concept?.DEV) import('../web/product/geometry-review.js').then(m=>m.installGeometryReview(()=>window.__concept)); });
   window.__localEngineFactory = createLocalRenderer;
   window.__roomAnalysis = { createRoomAnalysisClient, apiBase, resumerAnalyse, sceneExperimentale, RAISONS };
@@ -1058,9 +1069,14 @@
 
   const PHOTOS = '../datasets/private-real/';
 
-  /* `?dev=1` affiche les mentions de développement — jamais dans l'UX. */
+  /* `?dev=1` affiche les mentions de développement — jamais dans l'UX.
+     Sécurité : seulement sur un hôte loopback, comparé exactement. Même règle que
+     web/scene/dev-flags.js (script classique : il s'exécute avant les modules). */
   const DEV = (() => {
-    try { return new URLSearchParams(window.location.search).get('dev') === '1'; }
+    try {
+      return ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname.toLowerCase())
+        && new URLSearchParams(window.location.search).get('dev') === '1';
+    }
     catch { return false; }
   })();
 
@@ -1156,6 +1172,12 @@
   PREMIBEL_DEMO_PRODUCTS.push(...(window.PP_PREMIBEL_CATALOG || []).filter(p => !commercialIds.has(p.id)));
   PREMIBEL_DEMO_PRODUCTS.forEach(p => { if (p.renderable === undefined) { p.renderable=true; p.materialFidelity='representative'; } });
   PREMIBEL_DEMO_PRODUCTS.push(...(window.PP_PARQUET_INSPIRATIONS || []));
+  /* Material Finish V1: the product's own finish data (raw catalogue fields) travels with its render
+     profile. Before, renderProfile carried only family/pattern/size: the finish was lost here. */
+  PREMIBEL_DEMO_PRODUCTS.forEach(p => { if (p.renderProfile && !p.renderProfile.productFinish) p.renderProfile = { ...p.renderProfile, productFinish: { finish: p.finish ?? null, aspect: p.aspect ?? null } }; });
+  /* Material Assets V1: the profile names its product, so the engine can be told which REAL
+     material asset this product has (index loaded once; flag OFF = ignored by the renderer). */
+  PREMIBEL_DEMO_PRODUCTS.forEach(p => { if (p.renderProfile && !p.renderProfile.productId) p.renderProfile = { ...p.renderProfile, productId: p.id }; });
   /* Trois sortes d'éléments, et l'interface ne les confond pas :
        product      une référence Premibel réelle (fiche, réf., vignette) ;
        inspiration  un style rendu par le moteur, PAS une référence vendue ;
@@ -1194,7 +1216,9 @@
       p.widthMm = p.widthMm || m.widthMm;
       p.lengthMm = p.lengthMm || m.lengthMm;
       p.renderProfile = { materialFamily: m.material, pattern: m.pattern, widthM: m.widthMm / 1000,
-        lengthM: m.lengthMm / 1000, orientationDeg: 0 };
+        lengthM: m.lengthMm / 1000, orientationDeg: 0,
+        /* Material Finish V1: the exact-material profile must keep the product's own finish. */
+        productFinish: { finish: p.finish ?? null, aspect: p.aspect ?? null }, productId: p.id };
       n += 1;
     });
     return n;
@@ -1698,7 +1722,8 @@
       return [`api${ENGINE_API_VERSION}`, engineScene || 'aucune', `scene-v${sceneRevision}`, studio?.geometryKey || 'legacy',
         profile.materialFamily, profile.pattern, width,
         Number.isFinite(profile.lengthM) ? profile.lengthM.toFixed(4) : 'auto',
-        Number(orientationDeg) || 0, profile.scale || 1].join('|');
+        Number(orientationDeg) || 0, profile.scale || 1,
+        profile.productFinish ? `${profile.productFinish.finish ?? ''}~${profile.productFinish.aspect ?? ''}` : '', profile.productId || ''].join('|');
     }
 
     function cacheGet(key) {
@@ -2068,12 +2093,12 @@
           return true;
         });
       },
-      openManualPhotoScene(url, w, h) {
+      openManualPhotoScene(url, w, h, options = {}) {
         if (mode !== 'live' || !studio || typeof studio.openManualScene !== 'function') {
           return Promise.resolve(false);
         }
         return enFile(async () => {
-          try { await studio.openManualScene(url, w, h, 'uploaded'); } catch { engineScene = null; return false; }
+          try { await studio.openManualScene(url, w, h, 'uploaded', options); } catch { engineScene = null; return false; }
           engineScene = 'uploaded';
           sceneRevision += 1;
           renderCache.clear(); activeFrame = null; activeProfile = null;
@@ -2087,6 +2112,8 @@
          l'interface n'affiche pas l'outil. */
       pinceau: {
         commit() { return !!(studio && typeof studio.commitStrokeEdits === 'function' && studio.commitStrokeEdits()); },
+        /* La même validation, attendue : l'éclairage du nouveau sol est reconstruit en asynchrone. */
+        commitAndWait() { return studio && typeof studio.commitStrokeEdits === 'function' ? Promise.resolve(studio.commitStrokeEdits()) : Promise.resolve(false); },
         disponible() { return !!(studio && typeof studio.beginStroke === 'function'); },
         begin(mode, radius, point) { return !!(studio && typeof studio.beginStroke === 'function' && studio.beginStroke(mode, radius, point)); },
         extend(point) { return !!(studio && typeof studio.extendStroke === 'function' && studio.extendStroke(point)); },
@@ -2156,6 +2183,8 @@
           return null;
         }
         if (typeof studio.setScale === 'function' && studio.setScale(profile.scale || 1) !== true) return null;
+        if (typeof studio.setProductFinish === 'function') studio.setProductFinish(profile.productFinish || null);
+        if (typeof studio.setMaterialAsset === 'function') { const MA = window.__materialAssets; studio.setMaterialAsset(profile.productId && MA ? MA.resolve(MA.index, profile.productId) : null); }
         refus = null;
 
         /* L'abonnement est pris AVANT les commandes qui declenchent un
@@ -2269,7 +2298,7 @@
 
   $('photo').addEventListener('load', () => {
     // Intrinsic dimensions may arrive after the first fit; preserve later user gestures.
-    if (!viewportUserMoved) fitAll(false);
+    if (!viewportUserMoved) cadrageAuto(false);
     else setVp(state.vp, false);
   });
 
@@ -2308,7 +2337,10 @@
   /* Plancher d'un GESTE de zoom : jamais sous la couverture, et jamais plus
      bas qu'on n'est deja. Depuis « Ajuster » (z < 1), zoomer en arriere ne
      fait donc rien — et ne saute surtout pas a 100 %. */
-  const zoomFloor = () => zContain();
+  /* A8 (D25) : `fitAll` peut descendre SOUS zContain (barre basse, A1) ; le
+     plancher d'un geste ne remonte jamais au-dessus du zoom courant, sinon
+     « zoom arrière » grossit la photo et remet le sol sous la fiche. */
+  const zoomFloor = () => Math.min(zContain(), state.vp.z);
   function zoomCeiling(){const q=adapter.renderQualityDiagnostics?.(),b=sceneSize();if(!q?.source?.width)return ZOOM_MAX;return Math.max(zContain(),Math.min(ZOOM_MAX,Math.min((q.rasterLimit?.width||q.source.width)/b.w,(q.rasterLimit?.height||q.source.height)/b.h)/(fitScale()*Math.max(1,devicePixelRatio||1))));}
 
   /** Borne la translation en conservant le point du geste dans les marges.
@@ -2414,18 +2446,48 @@
   const compactViewport = () => window.innerWidth <= 700 || (window.innerWidth <= 1000 && window.innerHeight <= 500);
   function fitMobile(animate) {
     pendingFit = false;
-    const b = stageBox(), { w, h } = sceneSize(), sc = fitScale();
-    const focus = adapter.scene === room()?.id ? adapter.visitSnapshot()?.floorFocus : null;
-    const x = focus ? b.width / 2 - focus.x * w * sc : (b.width - w * sc) / 2;
-    setVp({ z: 1, x, y: b.height - h * sc }, animate);
+    const b = stageBox(), { w, h } = sceneSize();
+    /* A13 (D25) : sur téléphone portrait, une photo PAYSAGE « entière » ne
+       prenait que ~30 % de l'écran (bandes vides dessous). On remplit le cadre,
+       mais sans garder moins de la MOITIÉ de la largeur de la pièce, et le bas
+       (le sol) reste au-dessus de la barre ancrée en bas (pinceau). */
+    const haut = b.height - Math.max(0, state.insetBas || 0), hUtile = haut - reserveBarreBasse(b);
+    const sc = Math.min(Math.max(containScale(), Math.min(fitScale(), b.width / (w * 0.5))), hUtile > 0 ? hUtile / h : Infinity);
+    /* Centrée comme la photo : `floorFocus` (plus longue bande de sol libre)
+       est tiré vers un bord par les meubles et coupait la table ou l'îlot. */
+    const x = (b.width - w * sc) / 2;
+    setVp({ z: sc / fitScale(), x, y: hUtile - h * sc }, animate);
   }
 
   /** Toute la photo : des bandes, mais rien de coupe. Sur demande seulement. */
   function fitAll(animate) {
     pendingFit = false;
-    const b=stageBox(),{w,h}=sceneSize(),sc=containScale();
-    setVp({ z: zContain(), x: (b.width-w*sc)/2, y: (b.height-Math.max(0,state.insetBas||0)-h*sc)/2 }, animate);
+    const b=stageBox(),{w,h}=sceneSize();
+    /* A1 (D25) : la barre ancrée en bas (fiche produit, encart, outils du
+       pinceau) recouvre le bas du cadre — le SOL. Photo verticale sur
+       ordinateur (H02, V3-04) : « Proposition à vérifier » et pas un pixel de
+       parquet visible, pinceau inutilisable. La photo entière tient donc
+       au-dessus de cette barre ; une photo bornée par la largeur garde son échelle. */
+    const haut=b.height-Math.max(0,state.insetBas||0), hUtile=haut-reserveBarreBasse(b);
+    const sc=Math.min(containScale(), hUtile>0 ? hUtile/h : Infinity);
+    /* Centrée comme avant ; remontée seulement de ce que la barre cachait. */
+    setVp({ z: sc/fitScale(), x: (b.width-w*sc)/2, y: Math.max(0,Math.min((haut-h*sc)/2, hUtile-h*sc)) }, animate);
   }
+  /** Hauteur (px du cadre) masquée par la barre la plus haute ancrée en bas. */
+  function reserveBarreBasse(b) {
+    let reserve = 0;
+    ['card', 'noscene', 'floorTools'].forEach((id) => {
+      const el = $(id);
+      if (!el || el.classList.contains('hidden') || !el.offsetParent) return;
+      const r = el.getBoundingClientRect();
+      if (r.height && r.bottom >= b.bottom - 48 && r.top > b.top + b.height / 2) reserve = Math.max(reserve, b.bottom - r.top + 8);
+    });
+    return Math.min(reserve, b.height * 0.3);
+  }
+  /* A13 (D25) : cadrage AUTOMATIQUE (ouverture, 1er rendu, pinceau,
+     redimensionnement). Téléphone : `fitMobile` ; sinon `fitAll` (A1).
+     « Ajuster » (zFit) reste `fitAll` : toute la photo, sur demande. */
+  const cadrageAuto = (animate) => (compactViewport() ? fitMobile(animate) : fitAll(animate));
 
   /* Le recentrage d'ouverture est differe d'une frame, le temps que le cadre
      ait une taille. Si l'utilisateur agit d'ici la, son geste gagne : un
@@ -2438,7 +2500,7 @@
     /* Un timer, pas requestAnimationFrame : un onglet en arriere-plan ne
        peint pas, donc ses rAF ne se declenchent pas — et l'ajustement ne se
        ferait jamais. Le rAF sert a peindre, pas a porter de l'etat. */
-    setTimeout(() => { if (pendingFit) fitAll(false); }, 0);
+    setTimeout(() => { if (pendingFit) cadrageAuto(false); }, 0);
   }
 
   /** Zoome en gardant le point (px, py) du cadre sous le curseur. */
@@ -2604,7 +2666,7 @@
      11 px de vide, parce que rien n'avait reborne le viewport. */
   const reborner = () => {
     if (!state.source) return;
-    if (!viewportUserMoved) fitAll(false);
+    if (!viewportUserMoved) cadrageAuto(false);
     else setVp(state.vp, false);
   };
   // Safari distingue la hauteur de mise en page de la zone réellement visible.
@@ -2744,6 +2806,8 @@
   /** L'état du produit à l'écran, pour la clef courante. */
   function etatApplication() {
     if (!state.source || photoSansScene()) return 'idle';
+    /* RT-F6 (A7) : un tracé vierge sans trait validé ne pose rien — pas de « Préparation du parquet… ». */
+    if (state.source === 'uploaded' && traceVide(state.photoScene)) return 'idle';
     if(!adapter.placementResolved)return 'calibrating';
     const key = appliedKey();
     if (state.applied.key === key) return 'rendered';
@@ -2770,13 +2834,14 @@
   async function applyFloor() {
     const entry = room();
     if (photoSansScene()) {
+      if (state.garderRendu) return;
       $('clipA').classList.add('hidden');
       state.applied = { key: null, source: null };
       paintChrome();
       return;
     }
     const key = appliedKey();
-    if(adapter.scene!==entry.id||!adapter.placementResolved){$('clipA').classList.add('hidden');$('after').width=0;state.applied={key:null,source:null};}
+    if((adapter.scene!==entry.id||!adapter.placementResolved)&&!state.garderRendu){$('clipA').classList.add('hidden');$('after').width=0;state.applied={key:null,source:null};}
     if (state.applied.key === key && state.applied.source === 'live') { paintChrome(); return; }
     if (state.produitErreur && state.produitErreur.key !== key) produitEchec(null);
 
@@ -2796,13 +2861,13 @@
         /* Une capture exacte en cours de chargement arrive d'elle-même
            (`reapply` à son `onload`) : on ne vide pas en l'attendant. */
         const captureAttendue = statiqueExacte() && renderUrl(entry.id, state.productId);
-        if (!memePiece && !captureAttendue) {
+        if (!memePiece && !captureAttendue && !state.garderRendu) {
           $('after').width = 0;
           $('after').height = 0;
           state.applied = { key: null, source: null };
         }
       }
-      $('clipA').classList.toggle('hidden', !$('after').width);
+      if (!state.garderRendu) $('clipA').classList.toggle('hidden', !$('after').width);
     }
     paintChrome();
 
@@ -2856,6 +2921,7 @@
       beginFade();
       if (!paintLayer('after', canvas)) return false;
       state.applied = { key, source: 'live' };
+      state.garderRendu = false;
       if (compactViewport() && pendingSceneFocus === entry.id) { fitMobile(false); pendingSceneFocus = null; }
       if (state.produitErreur && state.produitErreur.key === key) produitEchec(null);
       $('clipA').classList.remove('hidden');
@@ -2886,7 +2952,7 @@
     } else if(issue?.stalePlacement){
       // A newer photo/product intent owns the pending step.
     } else if(issue?.placementPending){
-      $('clipA').classList.add('hidden');state.applied={key:null,source:null};
+      if(!state.garderRendu)$('clipA').classList.add('hidden');state.applied={key:null,source:null};
     } else if (issue && issue.erreur) {
       echouer(issue.erreur);
     } else if (!presenter(issue) && !issue) {
@@ -3010,11 +3076,17 @@
        n'est pas encore arrive, non : il arrive, et la capture est deja a
        l'ecran. */
     const placementAwaiting = Boolean(adapter.placementQuality) && !adapter.placementResolved;
-    const approximate = !adapter.placementResolved && uploaded && state.photoScene?.status === 'approximate_render'
-      && !state.photoScene.accepted && !state.photoScene.userAdjusted;
-    $('noscene').classList.toggle('approximate-result', Boolean(approximate && hasRender));
-    $('noscene').classList.toggle('hidden', placementAwaiting || !(uploaded && (!hasRender || approximate)));
-    paintNoscene(!placementAwaiting && uploaded && (!hasRender || approximate));
+    const brouillon = uploaded && state.photoScene?.brouillon && state.photoScene.posee
+      && !state.photoScene.accepted && !state.photoScene.userAdjusted && !state.photoScene.manuelle;
+    const approximate = brouillon || (!adapter.placementResolved && uploaded && state.photoScene?.status === 'approximate_render'
+      && !state.photoScene.accepted && !state.photoScene.userAdjusted);
+    const refus = uploaded && refusVisible(state.photoScene);
+    /* V4 (RT-F2) : un tracé vierge sans aucun trait « Ajouter » ne pose rien.
+       La barre reste, avec [Réessayer] si l'analyse a échoué, et [Tracer]. */
+    const vide = uploaded && Boolean(state.photoScene?.posee) && traceVide(state.photoScene);
+    $('noscene').classList.toggle('approximate-result', Boolean((approximate || refus || vide) && hasRender));
+    $('noscene').classList.toggle('hidden', !refus && !vide && (placementAwaiting || !(uploaded && (!hasRender || approximate))));
+    paintNoscene(refus || vide || (!placementAwaiting && uploaded && (!hasRender || approximate)));
     if (typeof mesurerBarre === 'function') mesurerBarre();
     applyTransform();
 
@@ -3137,7 +3209,7 @@
     const etat = etatApplication();
     if (etat === 'applying') return '<span class="busy" data-etat="applying"><i></i>Préparation du parquet…</span>';
     if (etat === 'error') {
-      if (adapter.geometryValidation?.status === 'failed') return '<span class="busy err">Perspective à vérifier <button type="button" data-open="floor">Ajuster le sol</button></span>';
+      if (adapter.geometryValidation?.status === 'failed') return '<span class="busy err">Perspective à vérifier <button type="button" data-open="floor">Corriger le sol</button></span>';
       return '<span class="busy err" data-etat="error">Impossible d’appliquer ce parquet'
         + ' <button type="button" data-open="retryApply">Réessayer</button></span>';
     }
@@ -3158,10 +3230,10 @@
         <button type="button" data-open="cus">Personnaliser</button>
         ${side === 'A' && state.compare ? '<button type="button" data-open="cmpB">Parquet B</button>' : ''}
         ${side === 'A' && ((state.photoScene && state.photoScene.posee) || (state.source === 'demo' && adapter.geometryValidation && adapter.geometryValidation.status !== 'reliable'))
-          ? `<button type="button" data-open="floor" aria-label="Ajuster la zone du sol"><svg width="15" height="15"
+          ? `<button type="button" data-open="floor" aria-label="Corriger le sol"><svg width="15" height="15"
               viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
               stroke-linejoin="round" aria-hidden="true"><path d="M14 4l6 6-9 9H5v-6z" /><path d="M12 6l6 6" /></svg><span
-              class="lbl">Ajuster le sol</span><span class="mobile-label">Retoucher</span></button>` : ''}
+              class="lbl">Corriger le sol</span><span class="mobile-label">Corriger le sol</span></button>` : ''}
         <span class="sep"></span>
         <button class="fav" type="button" data-fav="${entry.id}" aria-pressed="${on}"
                 aria-label="Favori">${heart(on)}</button>
@@ -3241,9 +3313,20 @@
          « approximativement » : elle dit ce qui est à l'écran. */
       const ps = state.photoScene;
       const corrige = ps && ps.posee && (ps.manuelle || ps.userAdjusted);
-      const texte = ps?.geometryValidation?.status === 'failed' ? 'Perspective à ajuster' : ps?.geometryValidation?.status === 'degraded' ? 'Sol détecté approximativement' : corrige ? (ps.manuelle ? 'Sol tracé à la main' : 'Sol ajusté')
+      const brouillonActif = ps && ps.brouillon && ps.posee && !ps.accepted && !ps.userAdjusted && !ps.manuelle;
+      /* A1b : rendu AUTO du moteur, non retouché — statut neutre, sans
+         « approximativement » (réservé aux cas réellement incertains). */
+      const autoPose = Boolean(moteurPlacement() && ps && ps.autoMoteur && ps.posee && !corrige && !ps.brouillon && !ps.manuelle
+        && ps.geometryValidation?.status !== 'failed');
+      /* V4 : sans moteur de placement V1, la pastille est EXACTEMENT celle de
+         base (neutralité flags OFF, RT-F2). Avec le moteur, l'ordre A10 corrigé
+         (A7) : « Perspective à ajuster » passe avant les libellés de tracé, et
+         « Proposition gardée » cède à « Sol ajusté » dès qu'une retouche est
+         appliquée. */
+      const texte = moteurPlacement() ? (brouillonActif ? 'Proposition à vérifier' : refusVisible(ps) ? 'Photo non prise en charge' : ps?.posee && traceVide(ps) ? 'Sol à tracer' : ps?.manuelle && ps.posee && !ps.userAdjusted && !ps.vierge ? 'Sol à tracer' : ps?.geometryValidation?.status === 'failed' ? 'Perspective à ajuster' : ps?.accepted && ps.posee && !ps.userAdjusted ? 'Proposition gardée' : corrige && ps.manuelle ? 'Sol tracé à la main' : autoPose ? 'Sol détecté' : ps?.geometryValidation?.status === 'degraded' ? 'Sol détecté approximativement' : corrige ? 'Sol ajusté' : (a.texte || 'Analyse de la pièce bientôt disponible'))
+        : ps?.geometryValidation?.status === 'failed' ? 'Perspective à ajuster' : ps?.geometryValidation?.status === 'degraded' ? 'Sol détecté approximativement' : corrige ? (ps.manuelle ? 'Sol tracé à la main' : 'Sol ajusté')
         : (a.texte || 'Analyse de la pièce bientôt disponible');
-      const ok = !ps?.geometryValidation || ps.geometryValidation.status === 'reliable' ? (corrige || a.status === 'complete' || a.status === 'experimental_scene') : false;
+      const ok = autoPose ? true : brouillonActif || refusVisible(ps) || (ps?.posee && traceVide(ps)) ? false : !ps?.geometryValidation || ps.geometryValidation.status === 'reliable' ? (corrige || a.status === 'complete' || a.status === 'experimental_scene') : false;
       const glyphe = ok
         ? '<path d="M20 6L9 17l-5-5" />'
         : '<path d="M12 8v5" /><path d="M12 16.4v.2" />';
@@ -3448,7 +3531,7 @@
   const journalDev = [];
   function journal(evenement, champs = {}) {
     if(typeof CustomEvent === 'function' && typeof window.dispatchEvent === 'function')
-      window.dispatchEvent(new CustomEvent('pp:journey',{detail:{name:evenement,productId:champs.productId||null}}));
+      window.dispatchEvent(new CustomEvent('pp:journey',{detail:{name:evenement,productId:champs.productId||null,...(champs.origine?{origine:champs.origine}:{})}}));
     if (!DEV) return;
     const entree = { t: Math.round(performance.now()), evenement, generation: state.intent, etat: etatProduit(), ...champs };
     journalDev.push(entree);
@@ -3548,6 +3631,7 @@
        laisser croire que l'analyse est lente. La requête part quand même ; le
        service l'attend de son côté. */
     let sante = await client.health();
+    noterMoteur(sante);
     if (jeton !== state.photoGeneration || state.source !== 'uploaded') return;
     const attenteDepuis = performance.now();
     while (sante.ok && sante.experimentalFloor === 'loading') {
@@ -3559,6 +3643,7 @@
       await new Promise((resolve) => setTimeout(resolve, 1000));
       if (jeton !== state.photoGeneration || state.source !== 'uploaded') return;
       sante = await client.health();
+      noterMoteur(sante);
       if (jeton !== state.photoGeneration || state.source !== 'uploaded') return;
     }
     if (!sante.ok || sante.experimentalFloor === 'error') {
@@ -3607,14 +3692,19 @@
     if (xp && xp.scene) {
       const refinement = xp.provenance?.refinement;
       if (refinement?.status === 'pending') {
-        // Keep the source photo until the quality result and camera selection finish.
-        state.photoScene = {raw:null,status:'quality_pending',posee:false,qualityPassStatus:'pending'};
-        state.applied = {key:null,source:null}; state.appliedB = {key:null,source:null};
-        $('clipA').classList.add('hidden');
-        poserAnalyse({status:'analyzing',texte:'Vérification du sol et de la perspective…'});
+        /* Parquet TOUT DE SUITE (01/12/2026) : la passe rapide est posée immédiatement, en
+           brouillon « Proposition à vérifier » — jamais présentée comme fiable. La passe qualité
+           la remplace dès qu'elle arrive (décision finale, éventuellement AUTO). Avant, la photo
+           restait nue jusqu'à la fin de la passe qualité ; le serveur n'en traite qu'une à la
+           fois, et en enchaînant les photos l'attente dépassait 3 minutes (audit 01/12 : 8/72).
+           Si la passe qualité échoue ou tarde, la proposition reste à l'écran. */
+        await poserScenePhoto(xp, jeton, r.analysis, { provisoire: true });
+        if (state.photoScene && jeton === state.photoGeneration) { state.photoScene.qualityPassStatus = 'pending'; state.photoScene.provisoire = true; }
         const ready = await suivreQualite(refinement.token, jeton, r.analysis);
-        if (!ready && jeton === state.photoGeneration && state.source === 'uploaded') {
-          poserAnalyse({status:'error',texte:'La vérification qualité n’a pas abouti. Réessayez ou ajustez le sol.'});
+        if (!ready && jeton === state.photoGeneration && state.source === 'uploaded' && state.photoScene) {
+          state.photoScene.qualityPassStatus = 'failed';
+          if (!state.photoScene.posee) poserAnalyse({status:'error',texte:'La vérification qualité n’a pas abouti. Réessayez ou ajustez le sol.'});
+          paintChrome();
         }
       } else {
         await poserScenePhoto(xp, jeton, r.analysis);
@@ -3647,13 +3737,22 @@
         if (jeton !== state.photoGeneration || state.source !== 'uploaded') return;
         if (result.status === 'pending') continue;
         if (result.status !== 'ready') return;
+        /* La version affinée ne remplace jamais une correction ou un tracé de l'utilisateur. */
+        const psNow = state.photoScene;
+        if (psNow && (psNow.userAdjusted || psNow.manuelle || (floorEdit && floorEdit.actif))) return true;
         const updated = {...analysis, experimental: result.experimental};
         const final = window.__roomAnalysis.sceneExperimentale(updated);
         if (!final) return;
         const summary = window.__roomAnalysis.resumerAnalyse(updated);
         poserAnalyse({analysis: updated,status:summary.etat,texte:summary.texte});
         const first = state.photoScene?.firstRenderMs;
-        await poserScenePhoto(final, jeton, updated);
+        /* Remplacement sans trou : la proposition reste à l'écran jusqu'à ce que la version
+           affinée soit peinte (avant : parquet masqué plusieurs secondes, mesuré 04/12). */
+        state.garderRendu = state.photoScene?.posee && $('clipA') && !$('clipA').classList.contains('hidden');
+        try { await poserScenePhoto(final, jeton, updated); }
+        finally {
+          if (state.garderRendu) { state.garderRendu = false; if (state.applied.source !== 'live') { $('clipA').classList.add('hidden'); paintChrome(); } }
+        }
         if (state.photoScene) {
           if (Number.isFinite(first)) state.photoScene.firstRenderMs = first;
           state.photoScene.qualityUpdateMs = Math.round(performance.now() - started);
@@ -3666,7 +3765,7 @@
     finally { void client.discardRefinement(token); }
   }
 
-  async function poserScenePhoto(xp, jeton, analysis) {
+  async function poserScenePhoto(xp, jeton, analysis, { provisoire = false } = {}) {
     if (jeton !== state.photoGeneration || state.source !== 'uploaded' || !state.uploaded) return;
     const timings = (analysis && analysis.timings) || {};
     state.photoScene = {
@@ -3674,10 +3773,58 @@
       perspective: xp.perspective, rug: xp.rug, provenance: xp.provenance,
       posee: false, sceneBuildMs: timings.segmentation_ms || null, firstRenderMs: null,
     };
+    /* P1 : la décision effectivement retenue par le gate de placement (Python)
+       pilote l'UI. Sans moteur de placement (flag OFF), aucun champ : rien ne
+       change. MANUAL_RECOMMENDED : la proposition s'affiche comme BROUILLON,
+       avec « Ajuster le sol ». UNSUPPORTED : aucun parquet automatique. */
+    const fp = xp.scene && xp.scene.floorPlacement;
+    if (fp) marquerMoteur();
+    const decisionPose = fp ? (fp.selectedPath || fp.status || null) : null;
+    state.photoScene.decisionPose = decisionPose;
+    if (decisionPose === 'UNSUPPORTED' && xp.scene) {
+      /* Extérieur (terrasse, balcon) : le moteur ne garantit rien dehors, mais le sol est détecté.
+         Décision produit (01/12/2026) : on POSE quand même, toujours en brouillon « Proposition à
+         vérifier » avec un message qui dit que c'est un extérieur — jamais comme un rendu fiable. */
+      state.photoScene.status = 'approximate_render';
+      state.photoScene.brouillon = true;
+      state.photoScene.exterieur = true;
+      journal('scene:exterieur-proposition', { decision: decisionPose });
+    } else if (decisionPose === 'UNSUPPORTED') {
+      /* A5 : quel que soit le statut renvoyé par l'API — sinon une réponse
+         UNSUPPORTED + needs_manual_adjustment retombait sur la barre
+         « Sol détecté approximativement » et son [Poser quand même]. */
+      if (['auto_render', 'approximate_render'].includes(xp.status)) state.photoScene.status = 'needs_manual_adjustment';
+      state.photoScene.nonPrisEnCharge = true;
+      journal('scene:non-prise-en-charge', { decision: decisionPose });
+    } else if (decisionPose === 'MANUAL_RECOMMENDED') {
+      state.photoScene.brouillon = true;
+    } else if ((provisoire || xp.provenance?.smallFloorProposal) && xp.scene) {
+      /* Passe rapide en attendant la passe qualité, ou sol réel mais très peu visible
+         (Small Floor Proposal V1) : toujours une proposition, jamais AUTO. */
+      if (['needs_manual_adjustment', 'auto_render'].includes(state.photoScene.status)) state.photoScene.status = 'approximate_render';
+      state.photoScene.brouillon = true;
+    } else if (['CURRENT_AUTO', 'NEW_AUTO', 'PROJECTIVE_ONLY'].includes(decisionPose) && xp.scene) {
+      /* A1b : le moteur PRÉSENTE cette scène en AUTO (décision finale, après
+         le veto masque qui démote déjà en MANUAL_RECOMMENDED). L'ancien seuil
+         de confiance legacy (`needs_manual_adjustment`, minConfidence de
+         floor_scene) ne la rétrograde plus en brouillon côté interface. */
+      state.photoScene.autoMoteur = true;
+      if (state.photoScene.status === 'needs_manual_adjustment') state.photoScene.status = 'auto_render';
+    }
+    /* UI 04 : avec le moteur de placement V1, une scène sous le seuil n'est
+       plus cachée derrière une photo nue (« aucun parquet n'apparaît ») : la
+       meilleure proposition se pose en BROUILLON « Proposition à vérifier »,
+       à garder ou corriger. Jamais pour une photo refusée (UNSUPPORTED). */
+    if (moteurPlacement() && !state.photoScene.nonPrisEnCharge && xp.scene
+        && state.photoScene.status === 'needs_manual_adjustment') {
+      state.photoScene.status = 'approximate_render';
+      state.photoScene.brouillon = true;
+      state.photoScene.sousSeuil = true;
+    }
     /* Sous le seuil, la scene est une PROPOSITION : la photo reste nue, la
        barre dit que le sol est approximatif et propose d'ajuster. Rien ne se
        pose sans un geste. */
-    if (!['auto_render', 'approximate_render'].includes(xp.status)) {
+    if (!['auto_render', 'approximate_render'].includes(state.photoScene.status)) {
       state.applied = {key: null, source: null};
       state.appliedB = {key: null, source: null};
       paintChrome(); return;
@@ -3716,18 +3863,82 @@
     if (ps.firstRenderMs === null) ps.firstRenderMs = Math.round(performance.now() - t0);
     journal('rendu:premier', { source: state.applied.source, ms: ps.firstRenderMs });
     paintChrome();
+    /* A1 (D25) : la fiche produit vient d'apparaître en bas — le sol ne doit
+       pas rester dessous (sans effet si l'utilisateur a déplacé la vue). */
+    if (!viewportUserMoved) cadrageAuto(false);
     return true;
   }
 
+  /** V3 : « Photo non prise en charge » reste affiché tant que rien n'est posé
+      OU que seul un tracé vierge sans aucun trait validé est ouvert. */
+  function refusVisible(ps) {
+    return Boolean(ps && ps.nonPrisEnCharge && (!ps.posee || traceVide(ps)));
+  }
+  /** A10 : un tracé vierge reste VIDE tant qu'aucun trait « Ajouter » n'a été
+      validé. Un trait « Retirer » ou un retour arrière sur un tracé vide ne
+      pose rien : la pastille ne doit pas parler d'un sol « détecté ». */
+  function traceVide(ps) {
+    return Boolean(ps && ps.vierge && !ps.traceAjoute);
+  }
+  /** V4 (RT-F2) : le moteur de placement V1 tourne-t-il ? Appris de `/health`
+      (`placementEngine: "v1"`) ou d'une réponse portant un `floorPlacement`,
+      et gardé pour la session : une analyse qui échoue ensuite ne l'efface
+      pas. Sans cette preuve, la page se comporte EXACTEMENT comme la base. */
+  function moteurPlacement() {
+    return Boolean(state.moteurPlacement);
+  }
+  function marquerMoteur() {
+    if (state.moteurPlacement) return;
+    state.moteurPlacement = true;
+    document.body.classList.add('pp-placement-v1');
+    /* P0-3 (UI 04) : la consigne du pinceau et des libellés explicites —
+       seulement avec le moteur V1, pour que la page reste identique sans lui. */
+    const outils = $('floorTools');
+    if (outils && !outils.querySelector('#floorHint')) {
+      const consigne = document.createElement('p');
+      consigne.id = 'floorHint';
+      consigne.textContent = 'En bleu : là où sera le parquet. Peignez les zones où il manque. Pour l’enlever d’un tapis ou d’un meuble, choisissez « Retirer du parquet ».';
+      outils.prepend(consigne);
+      const ajouter = outils.querySelector('[data-brush="add"]');
+      const retirer = outils.querySelector('[data-brush="remove"]');
+      if (ajouter) ajouter.textContent = 'Ajouter du parquet';
+      if (retirer) retirer.textContent = 'Retirer du parquet';
+    }
+  }
+  function noterMoteur(sante) {
+    if (sante && sante.placementEngine === 'v1') marquerMoteur();
+  }
+  /** V4 (RT-F1, A7-A10 n°3) : la pile des traits validés de la scène, dans
+      l'ordre de la pile du moteur. Un retour arrière dépile ; « modifié »
+      se juge sur la pile NETTE, pas sur un booléen qui ne redescend jamais. */
+  let traitSeq = 0;
+  function pileTraits() {
+    const ps = state.photoScene;
+    if (!ps) return [];
+    if (!ps.traits) ps.traits = [];
+    return ps.traits;
+  }
+  function signatureTraits() {
+    return pileTraits().map((t) => t.id).join(',');
+  }
+  function majTraceAjoute() {
+    const ps = state.photoScene;
+    if (ps) ps.traceAjoute = pileTraits().some((t) => t.mode === 'add') || undefined;
+  }
+
   /** Scène manuelle : un plan par défaut, la zone à tracer au pinceau. */
-  async function ouvrirSceneManuelle(jeton) {
+  async function ouvrirSceneManuelle(jeton, { vierge = false } = {}) {
     if (!state.uploaded) return false;
-    const ok = await adapter.openManualPhotoScene(state.uploaded.url, state.uploaded.w, state.uploaded.h);
+    const ok = await adapter.openManualPhotoScene(state.uploaded.url, state.uploaded.w, state.uploaded.h, { vierge });
     if (!ok || jeton !== state.photoGeneration || state.source !== 'uploaded') return false;
     const avant = state.photoScene;
     state.photoScene = {
       raw: null, manuelle: true, status: 'manual', confidence: null, geometryValidation: adapter.geometryValidation,
       perspective: avant ? avant.perspective : {}, posee: true, firstRenderMs: null,
+      vierge: vierge || undefined,
+      /* V3 : une photo refusée par le gate le reste tant que l'utilisateur
+         n'a rien tracé — le tracé vierge ne la rend pas « prise en charge ». */
+      nonPrisEnCharge: (vierge && avant && avant.nonPrisEnCharge) || undefined,
     };
     adapter.forget();
     state.applied = { key: null, source: null };
@@ -3766,6 +3977,29 @@
     } else if (etat === 'ANALYZING') {
       titre = 'Analyse de la pièce…';
       texte = 'Votre photo reste visible pendant la détection du sol.';
+    } else if (refusVisible(ps)) {
+      titre = 'Photo non prise en charge';
+      texte = 'Cette photo ne semble pas être une pièce intérieure : aucun parquet n’est posé automatiquement. Vous pouvez dessiner le sol vous-même.';
+      actions = '<button type="button" data-open="floor" class="primary">Dessiner le sol</button>';
+    } else if (ps && ps.posee && traceVide(ps)) {
+      /* V4 (RT-F2) : tracé vierge refermé sans trait — jamais la photo nue
+         sans un mot. [Réessayer] seulement si l'analyse a échoué (et n'a pas
+         été refusée), comme la barre d'échec. */
+      const echec = ['error', 'timeout', 'unavailable'].includes(a.status);
+      titre = 'Sol à tracer';
+      texte = echec ? (a.texte || 'L’analyse a échoué. Réessayez, ou tracez le sol au pinceau.')
+        : 'Aucun sol n’est tracé. Tracez-le au pinceau pour poser le parquet.';
+      actions = (echec ? reessayer : '') + tracer;
+    } else if (ps && ps.brouillon && ps.posee && !ps.accepted && !ps.userAdjusted) {
+      /* P0-1 (UI 04) : texte neutre, valable quelle que soit l'erreur — les
+         erreurs mesurées sont surtout des MANQUES de sol, parfois un tapis ou
+         un meuble recouvert. [Corriger] ouvre le pinceau en « Ajouter ». */
+      titre = 'Proposition à vérifier';
+      texte = ps.exterieur
+        ? 'Extérieur détecté : parquet posé pour vous donner une idée. Vérifiez qu’il couvre tout le sol.'
+        : 'Vérifiez le parquet : il doit couvrir tout le sol, sans passer sur un tapis ou un meuble.';
+      actions = '<button type="button" data-open="garder" class="primary">C’est bon</button>'
+        + '<button type="button" data-open="floor">Corriger le sol</button>';
     } else if (ps && ps.raw && ['needs_manual_adjustment', 'approximate_render'].includes(ps.status)) {
       const dejaPose = ps.status === 'approximate_render' && ps.posee;
       titre = dejaPose ? 'Rendu approximatif' : 'Sol détecté approximativement';
@@ -3773,7 +4007,7 @@
         : 'Vérifiez la zone du sol. Vous pouvez ajouter ou retirer une zone.';
       const checks = ps.provenance?.decision?.checks || {};
       const safe = Object.keys(checks).length > 0 && !Object.values(checks).some(Boolean);
-      actions = '<button type="button" data-open="floor" class="primary">Ajuster le sol</button>'
+      actions = '<button type="button" data-open="floor" class="primary">Corriger le sol</button>'
         + (!dejaPose && safe ? '<button type="button" data-open="poser">Poser quand même</button>' : '');
     } else if (ps && ps.status === 'invalid') {
       titre = 'Ajustez la zone du sol';
@@ -3804,6 +4038,26 @@
     $('noscene').appendChild(row);
   }
 
+  /* Rendu net sur petite photo (04/12/2026) : le moteur calcule le parquet à la taille de la photo.
+     Une image web de 740 px était étirée ×3 à l'écran : lames floues. Une photo plus petite que
+     PHOTO_RENDU_MIN est agrandie (lissage haute qualité, en local) AVANT d'entrer dans le moteur : le
+     parquet — une texture synthétique — est alors calculé avec 2 à 3× plus de pixels et reste net.
+     L'analyse Python reçoit toujours le fichier d'origine ; la scène est en fractions de l'image. */
+  const PHOTO_RENDU_MIN = 1600;
+  async function agrandirPhoto(img) {
+    const w = img.naturalWidth, h = img.naturalHeight, long = Math.max(w, h);
+    if (!long || long >= PHOTO_RENDU_MIN || (DEV && new URLSearchParams(location.search).get('agrandir') === '0')) return null;
+    const k = Math.min(3, PHOTO_RENDU_MIN / long), W = Math.round(w * k), H = Math.round(h * k);
+    let src = img;
+    try { src = await createImageBitmap(img, { resizeWidth: W, resizeHeight: H, resizeQuality: 'high' }); } catch { /* repli : drawImage lissé */ }
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, W, H);
+    if (src !== img && src.close) src.close();
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    return blob ? { url: URL.createObjectURL(blob), w: W, h: H, k: +k.toFixed(3) } : null;
+  }
+
   /* La photo de l'utilisateur : lue en local, jamais envoyée, jamais écrite. */
   function loadUpload(file) {
     if (!file) return;
@@ -3822,10 +4076,16 @@
     const intent = state.photoGeneration;
     journal('photo:choisie');
     const probe = new Image();
-    probe.onload = () => {
+    probe.onload = async () => {
       if (state.photoGeneration !== intent) { URL.revokeObjectURL(url); return; }
-      state.uploaded = { url, name: file.name, w: probe.naturalWidth, h: probe.naturalHeight, file };
-      window.__sessionRooms?.remember(file, url);
+      const grand = await agrandirPhoto(probe).catch(() => null);
+      if (state.photoGeneration !== intent) { URL.revokeObjectURL(url); if (grand) URL.revokeObjectURL(grand.url); return; }
+      if (grand) URL.revokeObjectURL(url);
+      const vue = grand || { url, w: probe.naturalWidth, h: probe.naturalHeight, k: 1 };
+      state.uploaded = { url: vue.url, name: file.name, w: vue.w, h: vue.h, file, agrandie: vue.k,
+        origine: [probe.naturalWidth, probe.naturalHeight] };
+      journal('photo:rendu', { origine: probe.naturalWidth + 'x' + probe.naturalHeight, rendu: vue.w + 'x' + vue.h });
+      window.__sessionRooms?.remember(file, vue.url);
       state.source = 'uploaded';
       /* Les captures retenues appartiennent aux scenes de demonstration :
          elles n'ont plus rien a dire d'une photo importee. */
@@ -3979,12 +4239,10 @@
     $('prods').querySelectorAll('.pd[data-id]').forEach((b) => observateurCartes.observe(b));
   }
   /* `?dev=1&prefetch=0` : pas de préchargement, pour mesurer une matière
-     réellement froide. Disponible aussi pendant une mesure explicite ?perf=1. */
+     réellement froide. DEV seulement (une mesure `?perf=1` exige aussi dev=1). */
   const PRECHARGEMENT = (() => {
-    try {
-      const query = new URLSearchParams(window.location.search);
-      return !((DEV || query.get('perf') === '1') && query.get('prefetch') === '0');
-    } catch { return true; }
+    try { return !(DEV && new URLSearchParams(window.location.search).get('prefetch') === '0'); }
+    catch { return true; }
   })();
   function prechargerVisibles() {
     if (!PRECHARGEMENT) return;
@@ -4287,6 +4545,26 @@
     marquerSelection();
     paintCustom();
     if (!silent && DEV) toast(`${entry.name} · ${patternLabel(entry)}`);
+    if (!silent) choixSansSol();
+  }
+
+  /** UI 04 : un clic sur un parquet ne reste JAMAIS sans effet sur une photo
+      importée. Avec le moteur V1 : une proposition non posée s'affiche en
+      brouillon ; sinon un message dit pourquoi rien n'est posé et quoi faire.
+      Sans moteur V1 : comportement de base (rien). */
+  function choixSansSol() {
+    if (!moteurPlacement() || state.source !== 'uploaded' || !photoSansScene()) return;
+    const ps = state.photoScene;
+    const etat = etatProduit();
+    if (etat === 'ANALYSIS_WAITING' || etat === 'ANALYZING') { toast('Ce parquet s’affichera dès la fin de l’analyse'); return; }
+    if (refusVisible(ps)) { toast('Photo non prise en charge : dessinez le sol pour voir ce parquet'); return; }
+    if (ps && ps.raw && !ps.nonPrisEnCharge && !['invalid', 'no_floor'].includes(ps.status)) {
+      ps.brouillon = true;
+      if (ps.status === 'needs_manual_adjustment') { ps.status = 'approximate_render'; ps.sousSeuil = true; }
+      void appliquerScenePhoto(state.photoGeneration);
+      return;
+    }
+    toast('Aucun sol à couvrir : tracez le sol pour voir ce parquet');
   }
 
   /**
@@ -4506,13 +4784,16 @@
         else if (open.dataset.open === 'floor') floorEditStart();
         else if (open.dataset.open === 'poser') {
           const checks = state.photoScene?.provenance?.decision?.checks;
-          const unsafe = !checks || !Object.keys(checks).length || Object.values(checks).some(Boolean);
+          const unsafe = state.photoScene?.nonPrisEnCharge || !checks || !Object.keys(checks).length || Object.values(checks).some(Boolean);
           if (!unsafe) {
             state.photoScene.accepted = true;
             if (state.photoScene.posee) paintChrome();
             else appliquerScenePhoto(state.photoGeneration);
           }
           else floorEditStart();
+        }
+        else if (open.dataset.open === 'garder') {
+          if (state.photoScene) { state.photoScene.accepted = true; journal('scene:brouillon-garde', { origine: 'proposal' }); paintChrome(); }
         }
         else if (open.dataset.open === 'retry') relancerAnalyse();
         else if (open.dataset.open === 'retryApply') relancerApplication();
@@ -4705,6 +4986,8 @@
       if (state.source) paint();
     }
     adapter.prechaufferCourant(product().renderProfile);
+    /* Material Assets V1 : si l'index arrive après le premier rendu, le profil est réappliqué (même hash = aucun travail). */
+    if (window.__materialAssets) window.__materialAssets.ready.then(() => { if (state.source) paint(); });
     if (DEV) toast(`Moteur : ${mode}`);
   });
 
@@ -4724,7 +5007,7 @@
      precision. Celui qui veut voir toute la photo a « Ajuster » dans la barre
      de zoom, avant comme pendant la correction.
      ===================================================================== */
-  const floorEdit = { actif: false, mode: 'add', trait: false, geste: false, snap: null, taille: 30 };
+  const floorEdit = { actif: false, mode: 'add', trait: false, geste: false, snap: null, taille: 30, modifie: false };
 
   function floorEditStart() {
     const ps = state.photoScene;
@@ -4735,17 +5018,40 @@
     state.photoGeneration += 1;
     if (analysisClient) analysisClient.cancel();
     const jeton = state.photoGeneration;
+    /* A10 : d'où part la correction — pour l'intégrateur (embed.js) et la
+       mesure locale du mode assisté. Lu AVANT que la scène ne change. */
+    const origine = !moteurPlacement() ? undefined : !ps ? 'unknown' : refusVisible(ps) ? 'unsupported'
+      : ps.brouillon && ps.posee && !ps.accepted && !ps.userAdjusted ? 'proposal'
+      : ps.status === 'no_floor' ? 'no_floor' : ps.posee ? 'rendered' : ps.raw ? 'needs_adjustment' : 'unavailable';
     const lancer = async () => {
       /* Trois départs possibles : la scène est déjà posée ; une scène est
          proposée (on la pose) ; il n'y a rien d'exploitable (on part d'une
          scène manuelle). Le troisième est le filet de sécurité : TOUTE photo
          affichée peut recevoir un parquet. */
       let ok = Boolean(ps && ps.posee) || (state.source === 'demo' && adapter.scene === room()?.id);
-      if (!ok && ps && ps.raw && ps.status !== 'invalid') ok = await appliquerScenePhoto(jeton);
-      if (!ok) ok = await ouvrirSceneManuelle(jeton);
+      /* A5 : une scène refusée par le gate (UNSUPPORTED) ne se pose JAMAIS,
+         même via « Tracer le sol » : on part d'un tracé vierge. */
+      if (!ok && ps && ps.raw && ps.status !== 'invalid' && !ps.nonPrisEnCharge) ok = await appliquerScenePhoto(jeton);
+      /* V3 (N1) : tant qu'aucune décision n'est connue (analyse en cours,
+         annulée par ce geste, ou échouée), on ne sait pas si la photo est
+         prise en charge : tracé vierge, jamais le plan par défaut. Le plan
+         par défaut reste réservé aux scènes dont on SAIT qu'il n'y a pas de
+         sol exploitable (no_floor, scène refusée par le moteur). */
+      /* V4 (RT-F2 + réserve NO_FLOOR) : UNE règle. Avec le moteur de
+         placement V1, toute scène manuelle part d'un tracé VIERGE (échec
+         d'analyse, NO_FLOOR, scène invalide, UNSUPPORTED) : le gate peut
+         refuser la photo, on ne pose rien que l'utilisateur n'ait tracé.
+         Sans moteur V1 (flags OFF), le plan par défaut de la base. */
+      if (!ok) ok = await ouvrirSceneManuelle(jeton, { vierge: moteurPlacement() || Boolean(ps && ps.nonPrisEnCharge) });
       if (!ok || jeton !== state.photoGeneration) { if (jeton === state.photoGeneration) toast("Impossible d'ouvrir la scène"); return; }
-      journal('correction:debut');
+      journal('correction:debut', { origine });
       floorEdit.actif = true;
+      floorEdit.modifie = false;
+      floorEdit.depart = signatureTraits();
+      /* P0-1 (UI 04) : le pinceau s'ouvre TOUJOURS en « Ajouter du parquet ».
+         Mesuré (matrice A1, DIAGNOSTIC-SET-V1) : les propositions fausses sont
+         surtout des MANQUES de sol (3 sur 4), pas des excès. */
+      if (moteurPlacement()) floorEditMode('add');
       document.getElementById('toast').classList.remove('on');
       document.body.classList.add('floor-editing');
       $('vpEdit').classList.remove('hidden');
@@ -4756,6 +5062,9 @@
       floorEditSize();
       floorEditRefresh();
       paintChrome();
+      /* A1 (D25) : la barre du pinceau est plus haute que la fiche produit ;
+         le bas du sol (là où l'on peint) reste au-dessus d'elle. */
+      if (!viewportUserMoved) cadrageAuto(false);
     };
     lancer();
   }
@@ -4769,15 +5078,39 @@
     $('vpEdit').classList.add('hidden');
     $('floorTools').classList.add('hidden');
     /* Le cadrage n'a pas change en entrant : il ne change pas en sortant. */
-    if (appliquer) {
+    /* A5 : « Terminé » ou Échap sans aucun trait ni retour arrière n'est PAS
+       une correction : le brouillon reste, rien n'est marqué « ajusté ». */
+    /* V4 (RT-F1) : « modifié » = la pile NETTE des traits a changé depuis
+       l'ouverture (trait + retour arrière + Échap = rien). Sans moteur V1,
+       comportement de base : Terminé/Échap appliquent toujours. */
+    const v1 = moteurPlacement();
+    const modifie = v1 ? signatureTraits() !== floorEdit.depart : true;
+    floorEdit.modifie = false;
+    if (v1 && appliquer && !modifie) journal('correction:sans-modification');
+    if (v1 && appliquer && modifie) journal('correction:appliquee', { origine: state.photoScene?.manuelle ? 'manual' : 'adjusted' });
+    if (appliquer && modifie) {
       if (state.photoScene) state.photoScene.userAdjusted = true;
-      adapter.pinceau.commit();
       /* La correction a change le masque : les captures retenues sont
          fausses, et le rendu doit etre refait avec le nouveau sol. */
-      adapter.forget();
-      state.applied = { key: null, source: null };
-      state.appliedB = { key: null, source: null };
-      applyFloor();
+      const relancer = () => {
+        adapter.forget();
+        state.applied = { key: null, source: null };
+        state.appliedB = { key: null, source: null };
+        applyFloor();
+      };
+      if (v1) {
+        /* Le rendu attend que l'éclairage du nouveau sol soit reconstruit.
+           Sans cela, une image SANS parquet s'affichait ~0,3 à 1 s après
+           « Terminé » (mesuré le 24/11 et le 01/12) ; l'image d'avant reste
+           visible jusque-là. */
+        const generation = state.photoGeneration;
+        adapter.pinceau.commitAndWait().catch(() => false).finally(() => {
+          if (generation === state.photoGeneration) { relancer(); paintChrome(); }
+        });
+      } else {
+        adapter.pinceau.commit();
+        relancer();
+      }
     }
     paintChrome();
   }
@@ -4882,18 +5215,28 @@
     if (!floorEdit.trait) return;
     e.stopPropagation();
     floorEdit.trait = false;
-    adapter.pinceau.end();
+    if (adapter.pinceau.end()) {
+      floorEdit.modifie = true;
+      traitSeq += 1;
+      pileTraits().push({ id: traitSeq, mode: floorEdit.mode });
+      majTraceAjoute();
+      if (moteurPlacement()) journal('correction:trait', { origine: floorEdit.mode });
+    }
     /* Apercu immediat : la teinte suit le trait, le parquet suivra « Terminé »
        — un rendu complet par trait ferait attendre a chaque geste. */
     floorEditRefresh();
   };
   $('floorEdit').addEventListener('pointerup', floorEditUp);
   $('floorEdit').addEventListener('pointercancel', floorEditUp);
+  function floorEditMode(mode) {
+    floorEdit.mode = mode === 'remove' ? 'remove' : 'add';
+    $('floorTools').querySelectorAll('[data-brush]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.brush === floorEdit.mode)));
+  }
   $('floorTools').addEventListener('click', (e) => {
     const b = e.target.closest('[data-brush]');
     if (b) {
-      floorEdit.mode = b.dataset.brush;
-      $('floorTools').querySelectorAll('[data-brush]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      if (b.dataset.brush !== floorEdit.mode && moteurPlacement()) journal('correction:mode', { origine: b.dataset.brush });
+      floorEditMode(b.dataset.brush);
       return;
     }
     const s = e.target.closest('[data-size]');
@@ -4902,7 +5245,11 @@
       $('floorTools').querySelectorAll('[data-size]').forEach((x) => x.setAttribute('aria-pressed', String(x === s)));
       return;
     }
-    if (e.target.closest('#floorUndo')) { adapter.pinceau.undo(); floorEditRefresh(); return; }
+    if (e.target.closest('#floorUndo')) {
+      if (adapter.pinceau.undo()) { floorEdit.modifie = true; pileTraits().pop(); majTraceAjoute(); }
+      if (moteurPlacement()) journal('correction:retour');
+      floorEditRefresh(); return;
+    }
     if (e.target.closest('#floorDone')) floorEditStop(true);
   });
   document.addEventListener('keydown', (e) => {

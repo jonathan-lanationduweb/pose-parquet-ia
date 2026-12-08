@@ -1,3 +1,5 @@
+import { isLoopbackHost, parseHttpUrl } from '../scene/dev-flags.js';
+
 /**
  * Client de l'analyse de pièce — le seul endroit qui parle à Python.
  *
@@ -41,18 +43,23 @@ export const ANALYSIS_SCHEMA_FAMILY = 'pose-parquet/analysis';
  * Trois cas, dans cet ordre : `?api=` en développement, la même origine que
  * la page (cas du serveur unique, voir `PPAI_DEV_SERVE_STATIC`), puis le
  * défaut local. Une seule fonction décide, et personne d'autre.
+ *
+ * Sécurité : `?api=` choisit où part la photo. Il n'est honoré que si la page
+ * ET la cible sont sur un hôte loopback (`web/scene/dev-flags.js`), et seulement
+ * pour une origine nue (pas d'identifiants, de chemin, de requête ni de fragment).
+ * On renvoie l'origine normalisée par le parseur, jamais la chaîne reçue. Hors de
+ * ce cas, l'analyse part vers l'origine de la page, quel que soit le paramètre.
  */
 export function apiBase({ search = '', origin = '', dev = false } = {}) {
-  if (dev) {
-    try {
-      const demande = new URLSearchParams(search).get('api');
-      /* Uniquement une origine http(s) explicite : un chemin relatif ou un
-         `javascript:` n'ont rien à faire ici. */
-      if (demande && /^https?:\/\/[^/]+$/.test(demande)) return demande.replace(/\/$/, '');
-    } catch { /* pas de recherche exploitable : on continue */ }
+  const page = parseHttpUrl(origin);
+  if (dev && page && isLoopbackHost(page.hostname)) {
+    let demande = null;
+    try { demande = new URLSearchParams(search).get('api'); } catch { /* pas de recherche exploitable */ }
+    const cible = parseHttpUrl(demande);
+    if (cible && isLoopbackHost(cible.hostname) && cible.pathname === '/' && !cible.search && !cible.hash) return cible.origin;
   }
   /* La page est servie par FastAPI lui-même : même origine, pas de CORS. */
-  if (/^https?:/.test(origin)) return origin.replace(/\/$/, '');
+  if (page) return page.origin;
   return 'http://127.0.0.1:8000';
 }
 
@@ -76,6 +83,7 @@ const MESSAGES = {
   413: 'Cette photo est trop lourde.',
   415: 'Format non pris en charge : utilisez un JPEG, un PNG ou un WebP.',
   422: 'Cette photo n’a pas pu être décodée.',
+  429: 'Le simulateur est très sollicité. Réessayez dans un instant.',
   500: 'L’analyse a échoué.',
 };
 
@@ -152,6 +160,8 @@ export function createRoomAnalysisClient({ base, timeoutMs = 120000 } = {}) {
         headers: { 'X-Analysis-Profile': 'visualizer', 'X-Scene-Passes': 'fast-quality' },
         body: corps,
         signal: controleur.signal,
+        /* La photo ne suit jamais une redirection : un 307 la renverrait ailleurs. */
+        redirect: 'error',
       });
       const networkMs = Math.round(performance.now() - t0);
       /* Périmée : une autre photo est passée entre-temps. On le dit, et
@@ -165,7 +175,7 @@ export function createRoomAnalysisClient({ base, timeoutMs = 120000 } = {}) {
           ok: false, generation: mien, perime, networkMs,
           raison: reponse.status >= 500 ? RAISONS.SERVEUR : RAISONS.REFUSEE,
           status: reponse.status,
-          message: MESSAGES[reponse.status] || 'L’analyse a échoué.',
+          message: (reponse.status === 429 && detail?.detail?.code === 'rate_limited' && detail.detail.message) || MESSAGES[reponse.status] || 'L’analyse a échoué.',
           detail: detail && detail.detail ? detail.detail : null,
         };
       }
@@ -217,6 +227,8 @@ export function createRoomAnalysisClient({ base, timeoutMs = 120000 } = {}) {
         /* `loading` | `ready` | `error` | `idle`, ou absent quand le service
            tourne sans le mode expérimental. */
         experimentalFloor: corps && corps.experimentalFloor ? corps.experimentalFloor : null,
+        /* UI 04 : `v1` seulement quand le moteur de placement tourne (Gate 03). */
+        placementEngine: corps && corps.placementEngine === 'v1' ? 'v1' : null,
       };
     } catch {
       return { ok: false, status: 0 };
@@ -283,7 +295,10 @@ export function sceneExperimentale(analysis) {
   if (!sol) return null;
   return {
     scene: sol.sceneData || null,
-    status: sol.sceneStatus || 'no_floor',
+    // Low resolution is an honest preview warning, not a reason to skip inference.
+    // Apply this to fast AND quality-pass responses; never promote it as precise.
+    status: analysis.warnings?.includes('image_too_small') && sol.sceneStatus === 'auto_render'
+      ? 'approximate_render' : sol.sceneStatus || 'no_floor',
     confidence: Number.isFinite(sol.sceneConfidence) ? sol.sceneConfidence : null,
     perspective: sol.perspective || {},
     rug: sol.rug || {},
@@ -294,7 +309,9 @@ export function sceneExperimentale(analysis) {
 export function resumerAnalyse(analysis) {
   if (!analysis) return { etat: 'unavailable', texte: 'Analyse indisponible pour le moment' };
   if (analysis.status === 'rejected') {
-    return { etat: 'rejected', texte: 'Cette photo n’est pas exploitable' };
+    return { etat: 'rejected', texte: analysis.warnings?.includes('image_too_small')
+      ? 'La résolution de cette photo est insuffisante pour cette analyse.'
+      : 'Cette photo n’est pas exploitable' };
   }
   /* La scène expérimentale a ses propres mots, et ils disent « expérimental ».
      « Sol détecté » tout court laisserait croire à une brique validée. */
@@ -303,7 +320,8 @@ export function resumerAnalyse(analysis) {
     return { etat: 'experimental_scene', texte: 'Sol détecté (expérimental)' };
   }
   if (xp && xp.scene && ['needs_manual_adjustment', 'approximate_render'].includes(xp.status)) {
-    return { etat: 'experimental_adjust', texte: 'Sol détecté approximativement' };
+    return { etat: 'experimental_adjust', texte: analysis.warnings?.includes('image_too_small')
+      ? 'Photo basse résolution : aperçu à vérifier' : 'Sol détecté approximativement' };
   }
   if (analysis.sceneData) {
     /* Chemin encore jamais emprunte : aucun backend ne renvoie de scene

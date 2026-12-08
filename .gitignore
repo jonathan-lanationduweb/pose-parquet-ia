@@ -97,3 +97,6 @@ web/assets/products/premibel/
 
 # V2 benchmark rasters derive from local product/private photos; regenerate with prepare/capture scripts.
 experiments/visualizer-v2/data/*.png
+
+# Photos de visiteurs conservées avec consentement (chiffrées) : jamais dans Git.
+var/
