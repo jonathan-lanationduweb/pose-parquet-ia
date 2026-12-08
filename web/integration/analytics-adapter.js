@@ -3,6 +3,7 @@ export const FUNNEL=Object.freeze({
  READY:'visualizer_open',PHOTO_IMPORTED:'photo_import',ROOM_SELECTED:'demo_room_selected',
  PRODUCT_SELECTED:'product_selected',FAVORITE_ADDED:'favorite',COMPARE_OPENED:'compare',
  SHARE_REQUESTED:'share',DOWNLOAD_COMPLETED:'download',PRODUCT_PAGE_REQUESTED:'product_page_click',
+ PROPOSAL_KEPT:'proposal_kept',FLOOR_EDIT_STARTED:'floor_edit_started',FLOOR_EDIT_APPLIED:'floor_edit_applied',
 });
 export class AnalyticsAdapter{
  constructor(sink=null){this.sink=sink;}

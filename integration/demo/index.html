@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Démo — simulateur de parquet intégré (hors WordPress)</title>
+<!--
+  Page de démonstration d'un site TIERS qui intègre le simulateur.
+  Elle se sert depuis une AUTRE origine que le simulateur, par exemple :
+      python -m http.server 8140 --bind 127.0.0.1 --directory integration/demo
+  et le simulateur doit autoriser cette origine :
+      python -m scripts.product_dev --embed-origin http://localhost:8140
+
+  En production : remplacer http://127.0.0.1:8000 par l'adresse HTTPS du simulateur.
+  Aucune clé, aucun secret : tout ce qui suit est public.
+-->
+<style>
+  /* Styles volontairement « agressifs » d'un thème quelconque : le widget doit y résister. */
+  *{box-sizing:border-box}
+  body{margin:0;font:17px/1.6 Georgia,serif;color:#1f1b16;background:#fbfaf7}
+  iframe{max-width:60%;height:120px;border:6px solid red}
+  header,main,footer{max-width:1180px;margin:auto;padding:16px}
+  h1{font-size:clamp(26px,4vw,40px);margin:.2em 0}
+  .grille{display:grid;grid-template-columns:2fr 1fr;gap:24px;align-items:start}
+  @media (max-width:800px){.grille{grid-template-columns:1fr}}
+  pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1eee8;padding:12px;font-size:13px;max-height:260px;overflow:auto}
+  button{font:inherit;min-height:44px;padding:8px 14px}
+</style>
+<script>
+  // À placer AVANT les chargeurs : chacun annonce son API dès qu'il est prêt.
+  let compte = 0;
+  const noter = (n, type, payload) => {
+    const j = document.getElementById('journal'); if (!j) return;
+    const ligne = '#' + n + ' ' + type + ' ' + JSON.stringify(payload || {});
+    j.textContent = (ligne + '\n' + j.textContent).slice(0, 4000);
+  };
+  window.addEventListener('pose-parquet-widget-ready', (e) => {
+    // Numéro = position du chargeur dans la page (les chargeurs peuvent s'annoncer dans le désordre).
+    const api = e.detail, n = [...document.querySelectorAll('script[src*="widget.js"]')].indexOf(api.anchor) + 1 || ++compte;
+    for (const t of ['READY', 'PHOTO_IMPORTED', 'ANALYSIS_COMPLETED', 'PRODUCT_SELECTED', 'COMPARE_OPENED', 'SHARE_REQUESTED', 'PRODUCT_PAGE_REQUESTED', 'COMMAND_RESULT'])
+      api.on(t, (p) => noter(n, t, p));
+    if (n === 2) {
+      const lier = () => { document.getElementById('produit').onclick = () => api.setProduct('CHENF39031'); };
+      document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', lier) : lier();
+    }
+  });
+</script>
+</head>
+<body>
+<header>
+  <p>Magasin de démonstration</p>
+  <h1>Essayez nos parquets chez vous</h1>
+  <p>Deux simulateurs indépendants sur la même page, chargés par une seule ligne de script chacun.</p>
+</header>
+<main>
+  <section aria-labelledby="t1">
+    <h2 id="t1">Simulateur principal</h2>
+    <script src="http://127.0.0.1:8000/web/integration/widget.js"
+      data-retailer-id="demo" data-catalog-id="default" data-locale="fr-FR"
+      data-mode="inline" data-product-id="CHENF39031"
+      data-height="760px" data-mobile-height="88dvh"></script>
+  </section>
+
+  <section class="grille" aria-labelledby="t2">
+    <div>
+      <h2 id="t2">Second simulateur (fiche produit)</h2>
+      <script src="http://127.0.0.1:8000/web/integration/widget.js"
+        data-retailer-id="demo" data-catalog-id="default" data-locale="fr-FR"
+        data-mode="inline" data-product-id="CHENF36015"
+        data-height="620px" data-mobile-height="80dvh" data-max-width="900px"></script>
+    </div>
+    <aside>
+      <h3>Événements reçus</h3>
+      <p><button type="button" id="produit">Afficher un autre parquet dans le second</button></p>
+      <pre id="journal" aria-live="polite">En attente des simulateurs…</pre>
+    </aside>
+  </section>
+</main>
+<footer><p>Les photos importées partent uniquement vers le serveur du simulateur, jamais vers ce site.</p></footer>
+</body>
+</html>

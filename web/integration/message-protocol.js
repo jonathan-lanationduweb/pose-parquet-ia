@@ -13,6 +13,9 @@ const schemas={
  PRODUCT_SELECTED:{productId:isId},FAVORITE_ADDED:{productId:isId},FAVORITE_REMOVED:{productId:isId},
  COMPARE_OPENED:{productId:isId},SHARE_REQUESTED:{kind:x=>['demo','private'].includes(x)},
  DOWNLOAD_COMPLETED:{productId:isId},PRODUCT_PAGE_REQUESTED:{productId:isId},
+ // A10: assisted mode. Origins are fixed words, never scene data.
+ FLOOR_EDIT_STARTED:{origin:x=>['unsupported','proposal','no_floor','rendered','needs_adjustment','unavailable','unknown'].includes(x)},
+ FLOOR_EDIT_APPLIED:{origin:x=>['manual','adjusted'].includes(x)},PROPOSAL_KEPT:{},
  COMMAND_RESULT:{command:x=>COMMANDS.includes(x),ok:x=>typeof x==='boolean',code:x=>typeof x==='string'&&x.length<80},
 };
 export const COMMANDS=['SET_PRODUCT','SET_CATALOG','SET_FAVORITES','OPEN_ROOM_SELECTOR','RESET_SESSION'];

@@ -14,7 +14,7 @@ input.addEventListener('change',async()=>{
 });
 send.addEventListener('click',async()=>{
  if(!photo||busy)return;busy=true;send.disabled=true;input.disabled=true;status.textContent='Envoi en cours…';
- try{const response=await fetch(`/v1/photo-transfers/${token}/photo`,{method:'PUT',headers:{'Content-Type':'image/jpeg'},body:photo});if(!response.ok){const data=await response.json();throw new Error(typeof data.detail==='string'?data.detail:'Envoi impossible. Réessayez.');}
+ try{const response=await fetch(`/v1/photo-transfers/${token}/photo`,{method:'PUT',headers:{'Content-Type':'image/jpeg'},body:photo,redirect:'error'});if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(typeof data.detail==='string'?data.detail:typeof data.detail?.message==='string'?data.detail.message:'Envoi impossible. Réessayez.');}
   status.textContent='Photo envoyée ! Retrouvez le résultat sur votre PC.';send.hidden=true;pick.hidden=true;photo=null;
  }catch(e){status.textContent=e.message||'Connexion interrompue. Réessayez.';send.disabled=false;input.disabled=false;}
  finally{busy=false;}

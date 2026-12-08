@@ -9,6 +9,9 @@ from PIL import Image
 from app.api import photo_transfer
 from app.main import create_app
 
+#: The test server answers as this site: a QR link may only point back to it.
+SITE = "https://visualiseur.example"
+
 
 def photo_bytes():
     out = BytesIO()
@@ -25,7 +28,7 @@ def create(client):
 
 
 def test_phone_to_pc_and_delete():
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(), base_url=SITE) as client:
         transfer, path, headers = create(client)
         assert transfer["phoneUrl"].endswith(f"/tools/phone-upload.html#{transfer['id']}")
         assert client.get(path, headers=headers).json() == {"status": "waiting"}
@@ -41,7 +44,7 @@ def test_phone_to_pc_and_delete():
 
 
 def test_private_receiver_and_single_upload():
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(), base_url=SITE) as client:
         _, path, headers = create(client)
         for suffix in ["", "/photo", "/qr.svg"]:
             assert client.get(path + suffix).status_code == 404
@@ -57,7 +60,7 @@ def test_private_receiver_and_single_upload():
 
 
 def test_invalid_and_oversized_photo(monkeypatch):
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(), base_url=SITE) as client:
         _, path, _ = create(client)
         assert client.put(path + "/photo", content=b"not an image").status_code == 422
         monkeypatch.setattr(photo_transfer, "MAX_BYTES", 20)
@@ -65,7 +68,7 @@ def test_invalid_and_oversized_photo(monkeypatch):
 
 
 def test_expiry_and_capacity(monkeypatch):
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(), base_url=SITE) as client:
         transfer, path, headers = create(client)
         client.app.state.photo_transfers.items[transfer["id"]].expires = monotonic() - 1
         assert client.get(path, headers=headers).status_code == 404
@@ -82,13 +85,13 @@ def test_expiry_and_capacity(monkeypatch):
 
 def test_store_clears_at_shutdown():
     app = create_app()
-    with TestClient(app) as client:
+    with TestClient(app, base_url=SITE) as client:
         create(client)
     assert not app.state.photo_transfers.items
 
 
 def test_origin_is_a_web_origin():
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(), base_url=SITE) as client:
         for origin in [
             "javascript:alert(1)",
             "file:///photo",
@@ -100,7 +103,7 @@ def test_origin_is_a_web_origin():
 
 
 def test_pc_keepalive_has_no_fixed_ten_minute_deadline():
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(), base_url=SITE) as client:
         t, path, headers = create(client)
         item = client.app.state.photo_transfers.items[t["id"]]
         item.expires = monotonic() + 2
@@ -111,10 +114,13 @@ def test_pc_keepalive_has_no_fixed_ten_minute_deadline():
 def test_local_qr_uses_configured_public_origin(monkeypatch):
     from app.core.config import get_settings
 
+    import app.api.photo_transfer as pt
+
     monkeypatch.setenv("PPAI_PUBLIC_URL", "https://test-public.example")
+    monkeypatch.setattr(pt, "_public_reachable", lambda _url: True)
     get_settings.cache_clear()
     try:
-        with TestClient(create_app()) as client:
+        with TestClient(create_app(), base_url=SITE) as client:
             r = client.post("/v1/photo-transfers", json={"origin": "http://127.0.0.1:8000"})
             assert r.status_code == 201
             assert r.json()["phoneUrl"].startswith(
@@ -122,3 +128,29 @@ def test_local_qr_uses_configured_public_origin(monkeypatch):
             )
     finally:
         get_settings.cache_clear()
+
+
+def test_no_qr_when_public_address_is_dead(monkeypatch):
+    """A stopped tunnel must not produce a QR code that leads nowhere on the phone."""
+    import app.api.photo_transfer as pt
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("PPAI_PUBLIC_URL", "https://dead-tunnel.invalid")
+    pt._public_probe.clear()
+    get_settings.cache_clear()
+    try:
+        with TestClient(create_app(), base_url=SITE) as client:
+            r = client.post("/v1/photo-transfers", json={"origin": "http://127.0.0.1:8000"})
+            assert r.status_code == 503
+            assert "ne peut pas joindre" in r.json()["detail"]
+    finally:
+        pt._public_probe.clear()
+        get_settings.cache_clear()
+
+
+def test_qr_link_cannot_point_to_another_site():
+    """A caller-chosen origin never becomes the phone link: the photo could be sent elsewhere."""
+    with TestClient(create_app(), base_url=SITE) as client:
+        for origin in ["https://evil.example", "https://visualiseur.example.evil.example", "http://192.168.1.20"]:
+            assert client.post("/v1/photo-transfers", json={"origin": origin}).status_code == 422
+        assert client.post("/v1/photo-transfers", json={"origin": SITE}).status_code == 201

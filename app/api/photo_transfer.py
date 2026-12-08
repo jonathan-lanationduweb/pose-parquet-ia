@@ -5,6 +5,8 @@ import secrets
 from dataclasses import dataclass
 from io import BytesIO
 from time import monotonic
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request as UrlRequest, build_opener
 from urllib.parse import urlsplit
 
 import cv2
@@ -91,19 +93,57 @@ def normalize_photo(data: bytes) -> bytes:
         raise HTTPException(422, "Cette photo ne peut pas être lue.") from exc
 
 
+#: Adresse publique du QR code : vérifiée avant d'afficher un QR (un tunnel arrêté donnait un
+#: lien mort sur le téléphone). Résultat gardé PUBLIC_PROBE_TTL secondes.
+PUBLIC_PROBE_TTL = 30.0
+_public_probe: dict[str, tuple[float, bool]] = {}
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):  # type: ignore[override]
+        return None
+
+
+def _public_reachable(public: str) -> bool:
+    """Le simulateur répond-il à son adresse publique (`/health`, 200, sans redirection) ?"""
+    now = monotonic()
+    cached = _public_probe.get(public)
+    if cached and now - cached[0] < PUBLIC_PROBE_TTL:
+        return cached[1]
+    try:
+        with build_opener(_NoRedirect).open(UrlRequest(public + "/health"), timeout=4) as reply:
+            ok = reply.status == 200
+    except (HTTPError, URLError, OSError, ValueError):
+        ok = False
+    _public_probe[public] = (now, ok)
+    return ok
+
+
 @router.post("", status_code=201)
 async def create_transfer(
     body: CreateTransfer, request: Request, response: Response
 ) -> dict[str, str | int]:
     try:
         parsed = urlsplit(body.origin)
+        public = get_settings().public_url.strip().rstrip("/")
         if parsed.hostname in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
-            public = get_settings().public_url.strip().rstrip("/")
             if not public:
                 raise HTTPException(
                     422, "L’adresse publique du simulateur doit être configurée pour le QR code."
                 )
+            if not await run_in_threadpool(_public_reachable, public):
+                raise HTTPException(
+                    503,
+                    "Le téléphone ne peut pas joindre ce simulateur : son adresse publique ne "
+                    "répond pas. Importez la photo depuis ce PC, ou relancez l’accès téléphone.",
+                )
             parsed = urlsplit(public)
+        elif public and parsed.netloc.lower() == urlsplit(public).netloc.lower():
+            parsed = urlsplit(public)
+        elif parsed.netloc.lower() != (request.headers.get("host") or "").lower():
+            # Le lien du téléphone ne peut viser QUE ce serveur : jamais une adresse choisie par
+            # l'appelant (sinon un QR code pourrait envoyer la photo vers un autre site).
+            raise HTTPException(422, "Adresse du simulateur incorrecte.")
     except ValueError as exc:
         raise HTTPException(422, "Adresse du simulateur incorrecte.") from exc
     if (

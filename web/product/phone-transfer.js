@@ -15,7 +15,7 @@ export function installPhoneTransfer(c) {
   new ResizeObserver(sizeQr).observe(card);
   const api='/v1/photo-transfers';
   function release(){generation++;clearTimeout(timer);controller?.abort();controller=null;if(blobUrl)URL.revokeObjectURL(blobUrl);blobUrl=null;image.hidden=true;link.hidden=true;link.removeAttribute('href');if(transfer){const t=transfer;transfer=null;fetch(`${api}/${t.id}`,{method:'DELETE',headers:{'X-Transfer-Key':t.ownerKey},keepalive:true}).catch(()=>{});}}
-  async function message(response){let data;try{data=await response.json();}catch{}return typeof data?.detail==='string'?data.detail:'Le transfert est indisponible. Réessayez.';}
+  async function message(response){let data;try{data=await response.json();}catch{}return typeof data?.detail==='string'?data.detail:typeof data?.detail?.message==='string'?data.detail.message:'Le transfert est indisponible. Réessayez.';}
   async function begin(){
     release();const gen=generation;renew.hidden=true;status.textContent='Préparation du QR code…';
     controller=new AbortController();const signal=controller.signal;

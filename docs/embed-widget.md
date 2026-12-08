@@ -7,11 +7,10 @@ Registre local : seul le revendeur demo / catalogue default est configuré.
 Langue réellement disponible : fr-FR. Les autres locales sont refusées.
 Le code est prêt à tester ; ce n'est pas un service hébergé multi-revendeurs.
 
-IMPORTANT : le FastAPI actuel envoie X-Frame-Options: DENY. La page iframe est
-donc bloquée tant que l'hébergement n'est pas configuré. Le loader propose une
-ouverture dans un nouvel onglet après absence de READY. Les tests d'iframe
-utilisent un override d'en-tête STRICTEMENT dans le harnais navigateur pour
-simuler un hébergement autorisé. La protection du serveur réel reste inchangée.
+Encadrement : par défaut le serveur garde X-Frame-Options: DENY partout. La variable
+PPAI_EMBED_ORIGINS (ou --embed-origin) autorise des sites précis : frame-ancestors sur la
+seule page du simulateur, et même liste pour les échanges postMessage (/v1/embed-config).
+Hébergement, plugin WordPress et démo : voir docs/integration-web-wordpress.md.
 
 ## Architecture
 
